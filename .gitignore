@@ -1,0 +1,13 @@
+# 临时产物
+tools/_preview.html
+tools/_*.txt
+node_modules/
+
+# 出图产物在 ComfyUI/output/，这里只留评分表
+eval/*.png
+
+# DSH 项目记忆（运行态，不属于本项目）
+.dsh-project-memory/
+__pycache__/
+*.pyc
+

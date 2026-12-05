@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Z-Image 中文提示词生成器（网页版）</title>
+<style>{{CSS}}</style>
+</head>
+<body>
+<header class="top">
+  <h1>Z-Image 中文提示词生成器</h1>
+  <p class="sub">VividMuse 插件的网页复刻版 · 同预设同种子，输出与插件逐字一致 · 核心字段 + 采样参数 + 变体工作台</p>
+</header>
+
+<div class="controls">
+  <label>预设<select id="preset"></select></label>
+  <label>提示词密度<select id="density"></select></label>
+  <label>随机范围<select id="scope"></select></label>
+  <label>随机种子<input id="seed" type="text" inputmode="numeric"></label>
+  <button id="reroll" class="ghost" title="换一个新种子">🎲 换种子</button>
+  <button id="randomize" class="ghost" title="按随机范围把对应字段标成「随机抽取」">随机组合</button>
+  <button id="onlyModule" class="ghost">仅启用当前模块</button>
+  <button id="clearStructured" class="ghost">清空结构化模块</button>
+  <button id="clearAll" class="ghost">全部清空</button>
+</div>
+
+<main>
+  <section class="panel fields">
+    <div class="fields-head">
+      <nav id="modules" class="tabs"></nav>
+      <label class="inline toggle"><input id="showAll" type="checkbox"> 显示全部字段</label>
+    </div>
+    <div id="moduleFields" class="field-list"></div>
+    <details id="advanced" class="advanced">
+      <summary>高级字段<span id="advancedCount"></span></summary>
+      <div id="advancedFields" class="field-list"></div>
+    </details>
+  </section>
+
+  <section class="panel output">
+    <div class="row">
+      <label class="grow">中文提示词<textarea id="prompt" rows="12" readonly></textarea></label>
+      <div class="side">
+        <div class="size" id="size"></div>
+        <button id="copy" class="ghost">复制</button>
+        <button id="download" class="ghost">下载 .txt</button>
+        <hr>
+        <label class="inline"><input id="batchOn" type="checkbox"> 同人物多位置多动作</label>
+        <label class="inline">条数<input id="batchCount" type="text" value="5" size="4"></label>
+        <button id="batch" class="ghost">批量生成</button>
+        <div id="batchOut" class="batch"></div>
+        <hr>
+        <button id="vsComfy" class="ghost" title="调用本机 ComfyUI 跑同一个节点做对照">对照本机 ComfyUI</button>
+        <div id="vsComfyOut" class="note"></div>
+      </div>
+    </div>
+    <div class="slots-panel">
+      <div class="slots-head">
+        <span class="slots-title">结构化槽位</span>
+        <label>拼接位置<select id="join"></select></label>
+      </div>
+      <div id="slots" class="slots"></div>
+    </div>
+  </section>
+
+  <section class="panel workbench">
+    <div class="block">
+      <h2>采样参数</h2>
+      <div class="param-grid">
+        <label class="wide">模型<input id="paramModel" list="modelList" autocomplete="off"><datalist id="modelList"></datalist></label>
+        <label>steps<input id="paramSteps" type="number" min="1" max="200" step="1"></label>
+        <label>cfg<input id="paramCfg" type="number" min="0" max="30" step="0.1"></label>
+        <label>采样器<select id="paramSampler"></select></label>
+        <label>调度器<select id="paramScheduler"></select></label>
+        <label>seed<input id="paramSeed" type="number" step="1"></label>
+        <label>宽<input id="paramWidth" type="number" min="64" step="8"></label>
+        <label>高<input id="paramHeight" type="number" min="64" step="8"></label>
+      </div>
+    </div>
+    <div class="block">
+      <h2>变体</h2>
+      <div class="variant-form">
+        <label>名称<input id="varName" type="text" placeholder="cafe-01"></label>
+        <label>说明<input id="varLabel" type="text" placeholder="咖啡馆托杯坐姿"></label>
+        <label>标签<input id="varTags" type="text" placeholder="写真集A, 坐姿"></label>
+        <div class="ops">
+          <button id="saveVariant" class="ghost">存为变体</button>
+          <button id="importVariant" class="ghost" title="读一个变体 JSON，恢复字段与采样参数">导入 JSON</button>
+          <input id="varFile" type="file" accept=".json,application/json" hidden>
+        </div>
+      </div>
+      <div id="variantNote" class="note"></div>
+      <div id="variantList" class="variant-list"></div>
+    </div>
+  </section>
+</main>
+
+<script>globalThis.ZH = globalThis.ZH || {}; ZH.T = {{DATA}};</script>
+<script>{{RNG}}</script>
+<script>{{COMPOSE}}</script>
+<script>{{RESOLVE}}</script>
+<script>{{SLOTS}}</script>
+<script>{{UI}}</script>
+</body>
+</html>

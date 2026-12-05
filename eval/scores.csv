@@ -1,0 +1,12 @@
+prompt_id,variant_name,preset,prompt_seed,params_seed,prompt_sha,image_file,score,note
+# 示例行（人工评分后可删）：<prompt_id>,cafe-00,日系咖啡馆暖调近景人像,1000,1000,0123456789abcdef,zh_prompt_loop/cafe-00_00001_.png,4,构图稳、暖调到位
+35988af5-78f8-4c20-a2f0-836e1c992bdc,cafe-01,日系咖啡馆暖调近景人像,1001,1001,fb57c8a3b7f2f8c8,zh_prompt_loop/cafe-01_00001_.png,,
+6c96e377-4f4b-44bc-939d-88cc4b7f1ab8,cafe-02,日系咖啡馆暖调近景人像,1002,1002,890ae084b71877ff,zh_prompt_loop/cafe-02_00001_.png,,
+d9f78dfb-7cf0-4448-b4be-279759f844b8,cafe-03,日系咖啡馆暖调近景人像,1003,1003,b087f6c0b43f1cef,zh_prompt_loop/cafe-03_00001_.png,,
+4faf8dcf-2ff1-4b4d-91d9-6e26b673badd,cafe-04,日系咖啡馆暖调近景人像,1004,1004,4a38320f35711974,zh_prompt_loop/cafe-04_00001_.png,,
+0b6ae72d-3aa5-497d-ae45-ec4012f3eff7,cafe-05,日系咖啡馆暖调近景人像,1005,1005,50e9c9ee6dfe152a,zh_prompt_loop/cafe-05_00001_.png,,
+553352d0-899b-4c93-b952-d088ee2d393d,cafe-06,日系咖啡馆暖调近景人像,1006,1006,2201dced2af54809,zh_prompt_loop/cafe-06_00001_.png,,
+4e4a2e7e-4d86-4106-91af-53182ac44931,cafe-07,日系咖啡馆暖调近景人像,1007,1007,fc5ca609f6ddb3c6,zh_prompt_loop/cafe-07_00001_.png,,
+0aa35510-48ab-4bdb-9652-294bf5b8d6fe,cafe-08,日系咖啡馆暖调近景人像,1008,1008,3ee9c25f732d807e,zh_prompt_loop/cafe-08_00001_.png,,
+e680bab3-8c95-4656-9b07-6f64d4ccfdcd,cafe-09,日系咖啡馆暖调近景人像,1009,1009,75eab323ae8761d0,zh_prompt_loop/cafe-09_00001_.png,,
+bb7973d0-db65-40b4-8efd-da6bd71a2048,cafe-10,日系咖啡馆暖调近景人像,1010,1010,e800f572a8124014,zh_prompt_loop/cafe-10_00001_.png,,
