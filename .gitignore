@@ -11,3 +11,7 @@ eval/*.png
 __pycache__/
 *.pyc
 
+
+# 评分表临时文件
+eval/*.csv.tmp
+

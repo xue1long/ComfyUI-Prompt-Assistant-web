@@ -133,7 +133,14 @@ def run_variant(variant, prefix, timeout_s):
             raise RuntimeError(f"没有输出图片：{json.dumps(entry.get('outputs', {}), ensure_ascii=False)[:400]}")
         image = images[0]
         relative = Path(image.get("subfolder") or "") / image["filename"]
-        return prompt_id, relative.as_posix()
+        # history 里有记录不等于文件已经落盘。评分表是证据，宁可报错也不能记一条指向
+        # 不存在的图片的行（曾经出现过：CSV 有记录、output 里没有那张图）。
+        on_disk = COMFY_ROOT / "output" / relative
+        for _ in range(10):
+            if on_disk.exists() and on_disk.stat().st_size > 0:
+                return prompt_id, relative.as_posix()
+            time.sleep(1)
+        raise RuntimeError(f"history 返回了图片但文件不在磁盘上：{on_disk}")
     raise TimeoutError(f"超过 {timeout_s:.0f} 秒还没出图")
 
 
@@ -150,13 +157,19 @@ def read_rows():
 
 
 def write_rows(rows):
+    """整表原子写：先写临时文件再替换，避免并发读到半个文件或互相截断。
+
+    调用方必须传**全部**行（不是本次过滤出的子集），否则 --only 会把别的行冲掉。
+    """
     EVAL_DIR.mkdir(parents=True, exist_ok=True)
-    with CSV_PATH.open("w", encoding="utf-8", newline="") as fh:
+    tmp = CSV_PATH.with_suffix(".csv.tmp")
+    with tmp.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh, lineterminator="\n")
         writer.writerow(COLUMNS)
         fh.write(EXAMPLE + "\n")
         for row in rows:
             writer.writerow(row)
+    tmp.replace(CSV_PATH)
 
 
 def main():
@@ -187,6 +200,10 @@ def main():
         print("没有 LoraLoaderModelOnly，直接走单段 Turbo 链")
 
     rows = {row[1]: row for row in read_rows()}
+
+    def flush():
+        write_rows([rows[name] for name in sorted(rows)])
+
     for path in variants:
         variant = json.loads(path.read_text(encoding="utf-8"))
         name = variant["name"]
@@ -217,10 +234,10 @@ def main():
                hashlib.sha256(variant["prompt"].encode("utf-8")).hexdigest()[:16], image_file,
                old[7] if old else "", old[8] if old else ""]
         rows[name] = row
-        write_rows([rows[p.stem] for p in variants if p.stem in rows])
+        flush()
         print(f"{name}: {prompt_id} {image_file} 用时 {elapsed:.0f}s")
 
-    write_rows([rows[p.stem] for p in variants if p.stem in rows])
+    flush()
     print(f"评分表：{CSV_PATH}（{len(rows)} 行）")
 
 
