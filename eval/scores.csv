@@ -1,3 +1,17 @@
 prompt_id,variant_name,preset,prompt_seed,params_seed,prompt_sha,image_file,score,note
 # 示例行（人工评分后可删）：<prompt_id>,cafe-00,日系咖啡馆暖调近景人像,1000,1000,0123456789abcdef,zh_prompt_loop/cafe-00_00001_.png,4,构图稳、暖调到位
-1f84478f-1849-45cb-bb70-c0efcf2f0663,cafe-01,日系咖啡馆暖调近景人像,1001,1001,fb57c8a3b7f2f8c8,zh_prompt_loop/cafe-01_00001_.png,,
+fe23f2dd-1103-4c5c-8e61-b2579daf72be,cafe-01,日系咖啡馆暖调近景人像,1001,1001,fb57c8a3b7f2f8c8,zh_prompt_loop/cafe-01_00002_.png,,
+3ae31a08-2523-46fb-91d6-0f6057b6b85a,cafe-02,日系咖啡馆暖调近景人像,1002,1002,890ae084b71877ff,zh_prompt_loop/cafe-02_00002_.png,,
+e1fa9e0b-d873-4850-96a6-baaac732bc65,cafe-03,日系咖啡馆暖调近景人像,1003,1003,b087f6c0b43f1cef,zh_prompt_loop/cafe-03_00003_.png,,
+06e20773-3717-4a01-9435-1b6af14ba437,cafe-04,日系咖啡馆暖调近景人像,1004,1004,4a38320f35711974,zh_prompt_loop/cafe-04_00002_.png,,
+fc563359-9b5f-4529-8dc9-27926d54c0c4,cafe-05,日系咖啡馆暖调近景人像,1005,1005,50e9c9ee6dfe152a,zh_prompt_loop/cafe-05_00002_.png,,
+4cc04e12-ae98-4471-8f58-827a23d6d4c6,cafe-06,日系咖啡馆暖调近景人像,1006,1006,2201dced2af54809,zh_prompt_loop/cafe-06_00002_.png,,
+bba2d395-d010-4a84-a9a5-ec40b4a8ddb8,cafe-07,日系咖啡馆暖调近景人像,1007,1007,fc5ca609f6ddb3c6,zh_prompt_loop/cafe-07_00002_.png,,
+e45de677-4b35-4f28-b2e1-5b84cfad5e69,cafe-08,日系咖啡馆暖调近景人像,1008,1008,3ee9c25f732d807e,zh_prompt_loop/cafe-08_00002_.png,,
+cffea5ac-f2b4-4a3b-98d0-0f7d45a9e5c6,cafe-09,日系咖啡馆暖调近景人像,1009,1009,75eab323ae8761d0,zh_prompt_loop/cafe-09_00002_.png,,
+3f05c36b-5880-4e0f-a7e6-1d7f2861f38a,cafe-10,日系咖啡馆暖调近景人像,1010,1010,e800f572a8124014,zh_prompt_loop/cafe-10_00002_.png,,
+1ae2a549-24b3-49b0-8c4d-a3ba490d0727,cafe-11,日系咖啡馆暖调近景人像,1011,1011,4fc1190adad20be2,zh_prompt_loop/cafe-11_00002_.png,,
+9a1ee1f1-2ce4-4522-b3c9-3e2091f1fee8,cafe-12,日系咖啡馆暖调近景人像,1012,1012,dab700607e85ba17,zh_prompt_loop/cafe-12_00002_.png,,
+05f0fde9-183d-4c45-9f5f-4e4b9cf8220c,cafe-13,日系咖啡馆暖调近景人像,1013,1013,9459e10762ecf58c,zh_prompt_loop/cafe-13_00002_.png,,
+bcf60603-d4f5-4f6d-b5db-a4d68f784df7,cafe-14,日系咖啡馆暖调近景人像,1014,1014,164111a5016af834,zh_prompt_loop/cafe-14_00002_.png,,
+e195101b-1c90-4291-9017-ce2b0651419f,cafe-15,日系咖啡馆暖调近景人像,1015,1015,22b6f47999ba5c02,zh_prompt_loop/cafe-15_00002_.png,,

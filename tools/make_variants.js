@@ -3,6 +3,11 @@
  *
  * 用法：node tools/make_variants.js
  * 产出：variants/<name>.json（一个变体一个文件）
+ *
+ * shortcut: 动作链取自全局池，会带进不属于本场景的道具与站位。
+ * 例如「门框折扇硬闪站姿」给咖啡馆带来了折扇与高跟鞋，「沙发前倾坐姿」换了沙发。
+ * 出图实测（首批 15 张）就是这个表现。要按场景筛动作链，得给动作链打场景标签，
+ * 等评分表攒够证据再做，别凭感觉筛。
  */
 const fs = require("fs");
 const path = require("path");
