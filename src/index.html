@@ -12,20 +12,29 @@
   <p class="sub">VividMuse 插件的网页复刻版 · 同预设同种子，输出与插件逐字一致 · 核心字段 + 采样参数 + 变体工作台</p>
 </header>
 
-<div class="controls">
-  <label>预设<select id="preset"></select></label>
-  <label>提示词密度<select id="density"></select></label>
-  <label>随机范围<select id="scope"></select></label>
-  <label>随机种子<input id="seed" type="text" inputmode="numeric"></label>
-  <button id="reroll" class="ghost" title="换一个新种子">🎲 换种子</button>
-  <button id="randomize" class="ghost" title="按随机范围把对应字段标成「随机抽取」">随机组合</button>
-  <button id="onlyModule" class="ghost">仅启用当前模块</button>
-  <button id="clearStructured" class="ghost">清空结构化模块</button>
-  <button id="clearAll" class="ghost">全部清空</button>
-</div>
-
 <main>
-  <section class="panel fields">
+ <div class="stack">
+  <details class="panel controls-panel">
+    <summary>预设与随机<span class="hint">预设 · 密度 · 范围 · 种子</span></summary>
+    <div class="controls">
+      <label>预设<select id="preset"></select></label>
+      <label>提示词密度<select id="density"></select></label>
+      <label>随机范围<select id="scope"></select></label>
+      <label>随机种子<input id="seed" type="text" inputmode="numeric"></label>
+      <button id="reroll" class="ghost" title="换一个新种子">🎲 换种子</button>
+      <button id="randomize" class="ghost" title="按随机范围把对应字段标成「随机抽取」">随机组合</button>
+      <button id="onlyModule" class="ghost">仅启用当前模块</button>
+      <button id="clearStructured" class="ghost">清空结构化模块</button>
+      <button id="clearAll" class="ghost">全部清空</button>
+      <button id="settings" class="ghost" title="配置模型提供商，拆解时可以用模型代替规则">设置</button>
+      <button id="vision" class="ghost" title="选图、粘贴或把图拖进来，用模型写出结构化提示词">📷 看图写词</button>
+      <input id="visionFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    </div>
+  </details>
+
+  <details class="panel fields">
+    <summary>字段<span class="hint">8 个模块 · 103 个字段</span></summary>
+    <div class="fields-body">
     <div class="fields-head">
       <nav id="modules" class="tabs"></nav>
       <label class="inline toggle"><input id="showAll" type="checkbox"> 显示全部字段</label>
@@ -35,7 +44,8 @@
       <summary>高级字段<span id="advancedCount"></span></summary>
       <div id="advancedFields" class="field-list"></div>
     </details>
-  </section>
+    </div>
+  </details>
 
   <section class="panel output">
     <div class="row">
@@ -58,8 +68,23 @@
       <div class="slots-head">
         <span class="slots-title">结构化槽位</span>
         <label>拼接位置<select id="join"></select></label>
+        <button id="dismantleToggle" class="ghost mini" title="把一整条提示词分回下面 10 个槽位">拆解提示词</button>
       </div>
       <div id="slots" class="slots"></div>
+      <div id="slotFavs" class="fav-panel" hidden></div>
+      <div id="dismantlePanel" class="fav-panel" hidden>
+        <div class="fav-head">
+          <span>提示词拆解 · 整条粘进来，分回 10 个槽位</span>
+          <label class="inline"><input id="dismantleUseModel" type="checkbox"> 用模型拆</label>
+          <button id="dismantleRun" class="ghost mini">拆解</button>
+          <button id="dismantleFill" class="ghost mini" disabled>填入槽位</button>
+          <button id="dismantleUndo" class="ghost mini" disabled>↩ 撤回</button>
+          <button id="dismantleClose" class="ghost mini">收起</button>
+        </div>
+        <textarea id="dismantleText" rows="5" placeholder="把整条中文提示词粘在这里，点「拆解」……"></textarea>
+        <div id="dismantleNote" class="note"></div>
+        <div id="dismantleOut" class="variant-list"></div>
+      </div>
     </div>
   </section>
 
@@ -93,13 +118,70 @@
       <div id="variantList" class="variant-list"></div>
     </div>
   </section>
+ </div>
+
+  <div class="resizer" id="resizer" title="拖动调整素材栏宽度"></div>
+
+  <aside class="panel library-col" id="libraryCol">
+    <div class="lib-head">
+      <h2>素材库</h2>
+      <button id="libPick" class="ghost mini">选文件夹</button>
+    </div>
+    <div id="libNote" class="note"></div>
+    <label class="search"><input id="libSearch" type="search" placeholder="搜标题或标签" autocomplete="off"></label>
+    <div id="libTags" class="tag-band"></div>
+    <div id="libGrid" class="asset-grid"></div>
+    <div id="libFoot" class="note"></div>
+  </aside>
 </main>
+
+<div id="assetOverlay" class="overlay" hidden>
+  <div class="dialog asset-dialog" role="dialog" aria-modal="true" aria-label="素材详情">
+    <div class="dialog-head">
+      <h2 id="assetTitle">素材</h2>
+      <button id="assetCopy" class="ghost mini">复制提示词</button>
+      <button id="assetClose" class="ghost mini">关闭</button>
+    </div>
+    <div class="asset-body">
+      <div class="asset-preview"><img id="assetImg" alt=""></div>
+      <div class="asset-info">
+        <div id="assetMeta" class="note"></div>
+        <div class="asset-label">标签<span class="hint">（点 × 删除，输入后回车添加）</span></div>
+        <div id="assetTags" class="tag-band"></div>
+        <input id="assetTagInput" class="tag-input" placeholder="加一个标签…" autocomplete="off">
+        <div class="asset-label">提示词</div>
+        <textarea id="assetPrompt" rows="12" readonly></textarea>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="settingsOverlay" class="overlay" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-label="模型设置">
+    <div class="dialog-head">
+      <h2>模型设置</h2>
+      <button id="settingsClose" class="ghost mini">关闭</button>
+    </div>
+    <div class="dialog-body">
+      <div id="settingsNav" class="nav-list"></div>
+      <div id="settingsModule" class="module">
+        <div id="modelsBody" class="models-body"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="dropOverlay" class="drop-overlay" hidden><span>松手，让模型写词</span></div>
 
 <script>globalThis.ZH = globalThis.ZH || {}; ZH.T = {{DATA}};</script>
 <script>{{RNG}}</script>
 <script>{{COMPOSE}}</script>
 <script>{{RESOLVE}}</script>
 <script>{{SLOTS}}</script>
+<script>{{DISMANTLE}}</script>
+<script>{{LLM}}</script>
+<script>{{VISION}}</script>
+<script>{{LIBRARY}}</script>
 <script>{{UI}}</script>
 </body>
 </html>

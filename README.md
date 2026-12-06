@@ -46,6 +46,10 @@ src/rng.js      CPython random.Random 的逐位等价实现（种子同现的底
 src/compose.js  nodes.py compose_prompt_text 的移植（组句：片段 + 密度模板）
 src/resolve.js  nodes.py resolve_fields 的移植（字段解析 + 随机）
 src/slots.js    槽位：字段组 → 片段的映射、单槽重抽（锁其余字段后重抽）
+src/dismantle.js 提示词拆解：把一整条提示词按句子分回槽位（纯离线，不联网）
+src/llm.js      模型接入：OpenAI 兼容的拼地址、拉模型、校验模型回的标签
+src/vision.js   看图写词：拼视觉提示词、压图、存素材库（IndexedDB）
+src/library.js  素材库：一素材一目录，写本机文件夹（File System Access）
 src/ui.js       页面
 src/index.html  页面骨架
 library/        自有词库（唯一源）
@@ -69,6 +73,10 @@ python tools/dump_tables.py --source library   # 从自有词库重新导表
 node tools/check_rng.js                    # RNG 逐位对齐 CPython
 node tools/check_compose.js                # 组句逐字比对（158 条）
 node tools/check_resolve.js                # 字段解析逐字比对（158 条）
+node tools/check_dismantle.js              # 拆解：三层判定、句子不丢、标点不串
+node tools/check_llm.js                    # 模型接入：拼地址、解析模型清单、校验标签
+node tools/check_vision.js                 # 看图写词：提示词、槽位校验、只认 10 个键
+node tools/check_library.js                # 素材库：编号、文件名清洗、元数据、筛选、标签计数
 python tools/verify_vs_plugin.py 158       # 网页输出 vs 本机 ComfyUI 真节点
 python tools/verify_slots_vs_plugin.py     # 槽位重抽后的输出 vs 真节点
 python tools/sync_skill_library.py --check # library 与 skill 词库是否一致

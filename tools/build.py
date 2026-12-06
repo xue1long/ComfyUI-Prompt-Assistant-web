@@ -27,6 +27,10 @@ def main():
         "{{COMPOSE}}": read(SRC / "compose.js"),
         "{{RESOLVE}}": read(SRC / "resolve.js"),
         "{{SLOTS}}": read(SRC / "slots.js"),
+        "{{DISMANTLE}}": read(SRC / "dismantle.js"),
+        "{{LLM}}": read(SRC / "llm.js"),
+        "{{VISION}}": read(SRC / "vision.js"),
+        "{{LIBRARY}}": read(SRC / "library.js"),
         "{{UI}}": read(SRC / "ui.js"),
     }
     for placeholder, content in parts.items():

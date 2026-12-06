@@ -109,4 +109,13 @@
     const slot = slotDefinitions().find((s) => s.key === slotKey);
     return slot ? slot.deps : [];
   };
+
+  /** 字段 → 所属槽位。拆解器靠它把命中的措辞反查到格子上。 */
+  ZH.fieldSlotMap = function () {
+    const map = {};
+    for (const slot of slotDefinitions()) {
+      for (const field of slot.fields) map[field] = slot.key;
+    }
+    return map;
+  };
 })(typeof globalThis !== "undefined" ? globalThis : this);

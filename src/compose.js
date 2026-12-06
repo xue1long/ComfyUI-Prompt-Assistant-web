@@ -663,11 +663,17 @@
 
   /**
    * 把片段拼成提示词。overrides 里有的 key 用覆盖文本，槽位区的手工编辑就靠它生效。
+   *
+   * 覆盖文本（手改 / 拆解 / 看图写词）常自带句读，而模板自己还会补标点，两头都带就会
+   * 拼出「。。」「。，」。这里只削覆盖文本的两端；词库自己产的片段原样不动，逐字比对不受影响。
    */
+  const OVERRIDE_TRIM = /^[\s，,；;。.、]+|[\s，,；;。.、]+$/g;
+
   ZH.assemble = function (parts, template, overrides) {
     const override = overrides || {};
     const textOf = (part) => (Object.prototype.hasOwnProperty.call(override, part.key)
-      ? override[part.key]
+      ? String(override[part.key] === null || override[part.key] === undefined ? "" : override[part.key])
+        .replace(OVERRIDE_TRIM, "")
       : part.text);
 
     if (template.kind === "join") {

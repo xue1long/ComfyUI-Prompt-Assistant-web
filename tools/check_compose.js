@@ -71,8 +71,32 @@ for (const failure of presetFailures.slice(0, 3)) {
   console.log(context(failure.actual, failure.expected));
 }
 
-const total = bad + presetBad;
+// 覆盖文本自带句读时，不许和模板标点拼成「。。」「。，」
+let punctBad = 0;
+const punctFailures = [];
+const base = fixtures[0];
+for (const density of T.globals.PROMPT_DENSITIES) {
+  const { parts, template } = ZH.composeParts(base.resolved, density);
+  const overrides = {};
+  for (const part of parts) overrides[part.key] = `${part.text}。`;
+  const bad = /[，,；;。.、]{2,}|。，|，。/.test(ZH.assemble(parts, template, overrides));
+  if (bad) {
+    punctBad += 1;
+    punctFailures.push({ density, text: ZH.assemble(parts, template, overrides) });
+  }
+  // 反过来：两头都带标点也得削干净
+  const padded = {};
+  for (const part of parts) padded[part.key] = `。${part.text}，`;
+  if (/^[，,；;。.、]/.test(ZH.assemble(parts, template, padded))) {
+    punctBad += 1;
+    punctFailures.push({ density, text: "开头带标点：" + ZH.assemble(parts, template, padded) });
+  }
+}
+for (const failure of punctFailures.slice(0, 2)) console.log(`✗ 标点 ${failure.density}: ${failure.text.slice(0, 80)}`);
+
+const total = bad + presetBad + punctBad;
 console.log(`fixtures: ${fixtures.length} 条，逐字比对不一致 ${bad} 条`);
 console.log(`预设 × 密度自检：比对 ${presetCases} 组，不一致 ${presetBad} 条`);
+console.log(`覆盖文本标点自检：${T.globals.PROMPT_DENSITIES.length * 2} 组，重复标点 ${punctBad} 条`);
 console.log(total === 0 ? "0 不一致 ✓" : `${total} 不一致 ✗`);
 process.exit(total === 0 ? 0 : 1);

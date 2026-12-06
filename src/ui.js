@@ -88,6 +88,21 @@
     requested: {},
     onlyModule: null,
     slotOverrides: {},
+    slotFavs: {},
+    favOpen: null,
+    favMsg: "",
+    dismantleOpen: false,
+    dismantleResult: null,
+    dismantleUndo: null,
+    dismantleMsg: "",
+    dismantleBusy: false,
+    visionBusy: false,
+    ai: { provider: "", entries: {}, useModel: false },
+    settingsSection: "models",
+    settingsEditing: null,
+    settingsAdding: false,
+    libWidth: 300,
+    lib: { handle: null, assets: [], tags: [], query: "", note: "", active: null },
     showAll: false,
     params: { ...DEFAULT_PARAMS },
     sizeManual: { width: false, height: false },
@@ -271,6 +286,7 @@
     syncParams();
     if (rerender) renderSlots(parts);
     save();
+    syncVision();
   }
 
   /** 槽位区：提示词按结构切开的格子，一格一行，可编辑、可单独重抽。 */
@@ -318,6 +334,14 @@
 
     const ops = document.createElement("div");
     ops.className = "slot-ops";
+    const favs = state.slotFavs[options.key] || [];
+    const book = document.createElement("button");
+    book.className = "ghost mini";
+    book.textContent = favs.length ? `📚${favs.length}` : "📚";
+    book.title = `收藏这一格的文字，最多 ${FAV_LIMIT} 条`;
+    book.onclick = () => toggleFavs(options.key);
+    ops.appendChild(book);
+
     let restore = null;
     if (options.random) {
       const deps = ZH.slotDeps(options.key);
@@ -363,6 +387,1130 @@
       update({ slots: false });
     };
     return row;
+  }
+
+  /** 槽位收藏：一个槽位一套，最多 20 条（见 CONTEXT.md「槽位收藏」）。 */
+  const FAV_LIMIT = 20;
+
+  /** 这一格现在看到的文字与名字：有覆盖就是覆盖，否则是字段组算出来的。 */
+  function slotInfo(key) {
+    if (key === FREE_KEY) return { label: "自由提示词", text: state.free };
+    const edited = Object.prototype.hasOwnProperty.call(state.slotOverrides, key);
+    const part = buildPrompt().parts.find((item) => item.key === key);
+    return { label: part ? part.label : key, text: edited ? state.slotOverrides[key] : (part ? part.text : "") };
+  }
+
+  function formatTime(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  function toggleFavs(key) {
+    state.favOpen = state.favOpen === key ? null : key;
+    state.favMsg = "";
+    renderFavs();
+  }
+
+  /** 收藏面板挂在 #slots 外面，所以重画槽位不会把它冲掉。 */
+  function renderFavs() {
+    const box = el("slotFavs");
+    if (!box) return;
+    box.innerHTML = "";
+    box.hidden = !state.favOpen;
+    if (!state.favOpen) return;
+
+    const key = state.favOpen;
+    const list = state.slotFavs[key] || [];
+
+    const head = document.createElement("div");
+    head.className = "fav-head";
+    const title = document.createElement("span");
+    title.textContent = `${slotInfo(key).label} · 收藏 ${list.length}/${FAV_LIMIT}`;
+    head.appendChild(title);
+
+    const add = document.createElement("button");
+    add.className = "ghost mini";
+    add.textContent = "＋ 存下当前这段";
+    add.onclick = () => addFav(key);
+    head.appendChild(add);
+
+    const close = document.createElement("button");
+    close.className = "ghost mini";
+    close.textContent = "收起";
+    close.onclick = () => toggleFavs(key);
+    head.appendChild(close);
+    box.appendChild(head);
+
+    const note = document.createElement("div");
+    note.className = "note";
+    note.textContent = state.favMsg || "";
+    box.appendChild(note);
+
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "note";
+      empty.textContent = "这一格还没有收藏。";
+      box.appendChild(empty);
+      return;
+    }
+
+    const wrap = document.createElement("div");
+    wrap.className = "variant-list";
+    list.forEach((entry, index) => {
+      const row = document.createElement("div");
+      row.className = "variant";
+
+      const text = document.createElement("div");
+      text.className = "fav-text";
+      text.textContent = entry.text;
+      row.appendChild(text);
+
+      const meta = document.createElement("div");
+      meta.className = "variant-meta";
+      meta.textContent = `${formatTime(entry.at)} · ${entry.source === "edited" ? "手改" : "字段生成"}`;
+      row.appendChild(meta);
+
+      const ops = document.createElement("div");
+      ops.className = "variant-ops";
+      const use = document.createElement("button");
+      use.className = "ghost mini";
+      use.textContent = "用这条";
+      use.title = "放进这个槽位（等同手改，↺ 可还原）";
+      use.onclick = () => applyFav(key, index);
+      ops.appendChild(use);
+      const drop = document.createElement("button");
+      drop.className = "ghost mini";
+      drop.textContent = "✕";
+      drop.title = "删掉这条收藏";
+      drop.onclick = () => removeFav(key, index);
+      ops.appendChild(drop);
+      row.appendChild(ops);
+
+      wrap.appendChild(row);
+    });
+    box.appendChild(wrap);
+  }
+
+  function addFav(key) {
+    const text = (slotInfo(key).text || "").trim();
+    if (!text) {
+      state.favMsg = "这一格没有内容，没什么可存的。";
+      renderFavs();
+      return;
+    }
+    const list = state.slotFavs[key] || (state.slotFavs[key] = []);
+    const at = new Date().toISOString();
+    const source = key === FREE_KEY || Object.prototype.hasOwnProperty.call(state.slotOverrides, key)
+      ? "edited"
+      : "generated";
+    const same = list.findIndex((entry) => entry.text === text);
+    if (same >= 0) {
+      const [entry] = list.splice(same, 1);
+      entry.at = at;
+      list.unshift(entry);
+      state.favMsg = "这条已经在收藏里了，已移到最前。";
+    } else if (list.length >= FAV_LIMIT) {
+      state.favMsg = `这个槽位的收藏已满 ${FAV_LIMIT} 条，先删一条再存。`;
+    } else {
+      list.unshift({ text, at, source });
+      state.favMsg = "已收藏。";
+    }
+    update();
+    renderFavs();
+  }
+
+  function applyFav(key, index) {
+    const list = state.slotFavs[key] || [];
+    const entry = list[index];
+    if (!entry) return;
+    if (key === FREE_KEY) state.free = entry.text;
+    else state.slotOverrides[key] = entry.text;
+    list.splice(index, 1);
+    entry.at = new Date().toISOString();
+    list.unshift(entry);
+    state.favMsg = "已放进这一格，↺ 可还原。";
+    update();
+    renderFavs();
+  }
+
+  function removeFav(key, index) {
+    const list = state.slotFavs[key] || [];
+    if (!list[index]) return;
+    list.splice(index, 1);
+    state.favMsg = "已删掉一条。";
+    update();
+    renderFavs();
+  }
+
+  /** 提示词拆解：面板只负责输入和预览，判定全在 ZH.dismantle（纯离线）。 */
+  function previewCard(title, text) {
+    const row = document.createElement("div");
+    row.className = "variant";
+    const head = document.createElement("div");
+    head.className = "variant-title";
+    head.textContent = title;
+    row.appendChild(head);
+    const body = document.createElement("div");
+    body.className = "fav-text";
+    body.textContent = text || "";
+    row.appendChild(body);
+    return { row, body };
+  }
+
+  function renderDismantle() {
+    const panel = el("dismantlePanel");
+    if (!panel) return;
+    panel.hidden = !state.dismantleOpen;
+    el("dismantleFill").disabled = !state.dismantleResult;
+    el("dismantleUndo").disabled = !state.dismantleUndo;
+    el("dismantleRun").disabled = state.dismantleBusy;
+    el("dismantleUseModel").checked = Boolean(state.ai.useModel);
+    el("dismantleNote").textContent = state.dismantleMsg || "";
+
+    const out = el("dismantleOut");
+    out.innerHTML = "";
+    const result = state.dismantleResult;
+    if (!result) return;
+
+    for (const key of ZH.DISMANTLE_SLOT_ORDER) {
+      if (!result.slots[key]) continue;
+      out.appendChild(previewCard(key, result.slots[key]).row);
+    }
+    if (!result.unmatched.length) return;
+
+    const card = previewCard(`未归类（${result.unmatched.length}）· 每条右边选一格，或留在未归类`, "");
+    for (const clause of result.unmatched) {
+      const pick = document.createElement("select");
+      pick.className = "unmatched-pick";
+      pick.innerHTML = '<option value="">未归类</option>' +
+        ZH.DISMANTLE_SLOT_ORDER.map((slot) => `<option>${slot}</option>`).join("");
+      pick.onchange = () => {
+        if (!pick.value) return;
+        const at = result.unmatched.indexOf(clause);
+        if (at >= 0) result.unmatched.splice(at, 1);
+        result.slots[pick.value] = result.slots[pick.value]
+          ? `${result.slots[pick.value]}，${clause}`
+          : clause;
+        state.dismantleMsg = `「${clause}」指给了「${pick.value}」，确认后点「填入槽位」。`;
+        renderDismantle();
+      };
+      const line = document.createElement("div");
+      line.className = "unmatched-line";
+      const text = document.createElement("span");
+      text.textContent = clause;
+      line.appendChild(text);
+      line.appendChild(pick);
+      card.body.appendChild(line);
+    }
+    out.appendChild(card.row);
+  }
+
+  function toggleDismantle() {
+    state.dismantleOpen = !state.dismantleOpen;
+    renderDismantle();
+    revealDismantle();
+  }
+
+  function runRuleDismantle(text, prefix) {
+    const result = ZH.dismantle(text);
+    state.dismantleResult = result;
+    const filled = Object.keys(result.slots).length;
+    const s = result.stats;
+    const detail = filled
+      ? `拆出 ${filled} 格，未归类 ${result.unmatched.length} 句（反模板 ${s.reverse} / 词库 ${s.value} / 字段名 ${s.field} / 关键词 ${s.keyword}）。确认后点「填入槽位」。`
+      : `一句都没认出来，${result.unmatched.length} 句全在未归类里。`;
+    state.dismantleMsg = prefix ? `${prefix}${detail}` : detail;
+    renderDismantle();
+  }
+
+  /** 勾了「用模型拆」就走模型；任何一步失败都退回规则版，绝不让拆解什么都不出。 */
+  async function runDismantle() {
+    if (state.dismantleBusy) return;
+    const text = el("dismantleText").value;
+    if (!text.trim()) {
+      state.dismantleMsg = "先粘一段提示词进来。";
+      renderDismantle();
+      return;
+    }
+    if (!state.ai.useModel) {
+      runRuleDismantle(text);
+      return;
+    }
+    const ai = currentAi();
+    if (!aiReady()) {
+      runRuleDismantle(text, "模型还没配好（设置里要 Base URL + API Key + 模型），已按规则拆。");
+      return;
+    }
+
+    state.dismantleBusy = true;
+    state.dismantleMsg = `正在用 ${ai.provider.name} / ${ai.model} 拆……`;
+    renderDismantle();
+    try {
+      const clauses = ZH.splitClauses(text);
+      const response = await fetch(ZH.llmChatUrl(ai.baseURL), {
+        method: "POST",
+        headers: { ...ZH.llmAuthHeaders(ai.apiKey), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: ai.model,
+          temperature: 0,
+          messages: [{ role: "user", content: ZH.llmClassifierPrompt(clauses) }],
+        }),
+      });
+      if (!response.ok) throw await httpError(response, "拆解");
+      const data = await response.json();
+      const parsed = ZH.llmParseLabels(data?.choices?.[0]?.message?.content, clauses.length);
+      if (parsed.error) throw new Error(parsed.error);
+      const result = ZH.llmMerge(clauses, parsed.labels);
+      state.dismantleResult = result;
+      state.dismantleMsg = `模型拆出 ${Object.keys(result.slots).length} 格，未归类 ${result.unmatched.length} 句。确认后点「填入槽位」。`;
+    } catch (error) {
+      const reason = (error && error.message) || "请求失败";
+      state.dismantleResult = ZH.dismantle(text);
+      state.dismantleMsg = `模型没成功（${reason}），已按规则拆。`;
+    } finally {
+      state.dismantleBusy = false;
+      renderDismantle();
+    }
+  }
+
+  function fillDismantle() {
+    const result = state.dismantleResult;
+    if (!result) return;
+    state.dismantleUndo = { ...state.slotOverrides };
+    for (const key of Object.keys(result.slots)) state.slotOverrides[key] = result.slots[key];
+    state.dismantleMsg = `已填入 ${Object.keys(result.slots).length} 格；反悔点「↩ 撤回」。`;
+    update();
+    renderDismantle();
+  }
+
+  function undoDismantle() {
+    if (!state.dismantleUndo) return;
+    state.slotOverrides = { ...state.dismantleUndo };
+    state.dismantleUndo = null;
+    state.dismantleMsg = "已撤回本次拆解，槽位回到拆解前。";
+    update();
+    renderDismantle();
+  }
+
+  /** 模型接入：设置浮层。key 明文存本浏览器，面板上写明。 */
+  function activeProviderId() {
+    return state.ai.provider || ZH.llmProviders()[0].id;
+  }
+
+  function aiEntry(id) {
+    if (!state.ai.entries[id]) state.ai.entries[id] = {};
+    return state.ai.entries[id];
+  }
+
+  function currentAi() {
+    const provider = ZH.llmProvider(activeProviderId());
+    const entry = state.ai.entries[provider.id] || {};
+    return {
+      provider,
+      baseURL: String(entry.baseURL || provider.baseURL || "").trim(),
+      apiKey: entry.apiKey || "",
+      model: String(entry.model || provider.model || "").trim(),
+    };
+  }
+
+  function aiReady() {
+    const ai = currentAi();
+    return Boolean(ai.baseURL && ai.apiKey && ai.model);
+  }
+
+  /** 设置页的分类导航。以后加模块就往这里加一项，右边换面板。 */
+  const SETTINGS_SECTIONS = [{ id: "models", name: "模型" }];
+
+  function renderSettingsNav() {
+    const nav = el("settingsNav");
+    nav.innerHTML = "";
+    for (const section of SETTINGS_SECTIONS) {
+      const button = document.createElement("button");
+      button.className = "nav-item" + (section.id === state.settingsSection ? " active" : "");
+      button.textContent = section.name;
+      button.onclick = () => {
+        state.settingsSection = section.id;
+        renderSettings();
+      };
+      nav.appendChild(button);
+    }
+    el("settingsModule").hidden = state.settingsSection !== "models";
+  }
+
+  function renderSettings() {
+    renderSettingsNav();
+    if (state.settingsSection !== "models") return;
+    renderModelsModule();
+  }
+
+  function isEmptyEntry(entry) {
+    return !entry || (!entry.apiKey && !entry.baseURL && !entry.model);
+  }
+
+  /** 已添加的提供商 = 有条目的，或正在编辑的（刚点「添加」还没存）。 */
+  function configuredProviders() {
+    return ZH.llmProviders().filter((p) => state.ai.entries[p.id] || state.settingsEditing === p.id);
+  }
+
+  function makeField(labelText, value, attrs) {
+    const label = document.createElement("label");
+    label.className = "card-field";
+    label.appendChild(document.createTextNode(labelText));
+    const input = document.createElement("input");
+    input.type = "text";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.value = value || "";
+    for (const [name, attrValue] of Object.entries(attrs || {})) input.setAttribute(name, attrValue);
+    label.appendChild(input);
+    return { label, input };
+  }
+
+  function renderModelsModule() {
+    const box = el("modelsBody");
+    if (!box) return;
+    box.innerHTML = "";
+    const list = configuredProviders();
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "note";
+      empty.textContent = "还没有配置任何提供商。点下面「＋ 添加提供商」选一家，填上 API Key 就行。";
+      box.appendChild(empty);
+    }
+    for (const provider of list) box.appendChild(providerCard(provider));
+    box.appendChild(addProviderCard());
+  }
+
+  function providerCard(provider) {
+    const entry = state.ai.entries[provider.id] || {};
+    const editing = state.settingsEditing === provider.id;
+    const card = document.createElement("div");
+    card.className = "card";
+
+    const head = document.createElement("div");
+    head.className = "card-head";
+    const dot = document.createElement("span");
+    dot.className = "dot" + (entry.apiKey && entry.model ? " on" : "");
+    dot.title = entry.apiKey && entry.model ? "已配置" : "缺 API Key 或模型";
+    head.appendChild(dot);
+
+    const name = document.createElement("span");
+    name.className = "card-name";
+    name.textContent = provider.name;
+    head.appendChild(name);
+
+    const meta = document.createElement("span");
+    meta.className = "card-meta";
+    meta.textContent = entry.model || "未选模型";
+    head.appendChild(meta);
+
+    const ops = document.createElement("span");
+    ops.className = "card-ops";
+    const edit = document.createElement("button");
+    edit.className = "ghost mini";
+    edit.textContent = editing ? "收起" : "编辑";
+    edit.onclick = () => {
+      state.settingsEditing = editing ? null : provider.id;
+      renderModelsModule();
+    };
+    ops.appendChild(edit);
+    const remove = document.createElement("button");
+    remove.className = "ghost mini";
+    remove.textContent = "移除";
+    remove.onclick = () => {
+      delete state.ai.entries[provider.id];
+      if (state.ai.provider === provider.id) state.ai.provider = "";
+      if (state.settingsEditing === provider.id) state.settingsEditing = null;
+      save();
+      renderModelsModule();
+      syncVision();
+    };
+    ops.appendChild(remove);
+    head.appendChild(ops);
+    card.appendChild(head);
+
+    if (editing) card.appendChild(providerEditor(provider));
+    return card;
+  }
+
+  function providerEditor(provider) {
+    const entry = state.ai.entries[provider.id] || {};
+    const box = document.createElement("div");
+    box.className = "card-body";
+
+    const hint = document.createElement("div");
+    hint.className = "note";
+    hint.textContent = provider.id === "custom"
+      ? "填完整地址，例如 https://your-relay.example.com/v1。很多中转允许跨域，直连大厂多半不行。"
+      : "只填 API Key 就能用，Base URL 一般不用改。key 明文存在这个浏览器里。";
+    box.appendChild(hint);
+
+    const keyField = document.createElement("label");
+    keyField.className = "card-field";
+    keyField.appendChild(document.createTextNode("API Key"));
+    const keyRow = document.createElement("span");
+    keyRow.className = "key-row";
+    const keyInput = document.createElement("input");
+    keyInput.type = "password";
+    keyInput.autocomplete = "off";
+    keyInput.spellcheck = false;
+    keyInput.placeholder = "只填这一项";
+    keyInput.value = entry.apiKey || "";
+    keyRow.appendChild(keyInput);
+    const eye = document.createElement("button");
+    eye.className = "ghost mini";
+    eye.type = "button";
+    eye.textContent = "显示";
+    eye.onclick = () => {
+      const show = keyInput.type === "password";
+      keyInput.type = show ? "text" : "password";
+      eye.textContent = show ? "隐藏" : "显示";
+    };
+    keyRow.appendChild(eye);
+    keyField.appendChild(keyRow);
+    box.appendChild(keyField);
+
+    const base = makeField("Base URL", entry.baseURL || provider.baseURL || "");
+    box.appendChild(base.label);
+    const model = makeField("模型", entry.model || provider.model || "");
+    model.input.placeholder = "点「获取模型」挑一个，或手填 id";
+    box.appendChild(model.label);
+    // 拉到的清单放这里。不用 datalist：它会按输入框现有文字过滤，预填过模型就几乎选不到别的
+    const modelPick = document.createElement("div");
+    box.appendChild(modelPick);
+
+    const note = document.createElement("div");
+    note.className = "note";
+
+    const ops = document.createElement("div");
+    ops.className = "ops";
+    const fetchButton = document.createElement("button");
+    fetchButton.className = "ghost mini";
+    fetchButton.textContent = "获取模型";
+    fetchButton.onclick = () => fetchModelsFor(base.input.value.trim(), keyInput.value.trim(), note, modelPick, model.input);
+    ops.appendChild(fetchButton);
+
+    const saveButton = document.createElement("button");
+    saveButton.className = "ghost mini";
+    saveButton.textContent = "保存";
+    saveButton.onclick = () => commitProvider(provider.id, keyInput.value, base.input.value, model.input.value);
+    ops.appendChild(saveButton);
+
+    const cancel = document.createElement("button");
+    cancel.className = "ghost mini";
+    cancel.textContent = "取消";
+    cancel.onclick = () => {
+      // 刚点「添加」还没填就取消的，别留一张空卡
+      if (isEmptyEntry(state.ai.entries[provider.id])) delete state.ai.entries[provider.id];
+      state.settingsEditing = null;
+      save();
+      renderModelsModule();
+    };
+    ops.appendChild(cancel);
+    box.appendChild(ops);
+    box.appendChild(note);
+    return box;
+  }
+
+  function commitProvider(id, apiKey, baseURL, model) {
+    const entry = aiEntry(id);
+    const key = String(apiKey || "").trim();
+    const base = String(baseURL || "").trim();
+    const picked = String(model || "").trim();
+    if (key) entry.apiKey = key; else delete entry.apiKey;
+    if (base) entry.baseURL = base; else delete entry.baseURL;
+    if (picked) entry.model = picked; else delete entry.model;
+    if (isEmptyEntry(entry)) delete state.ai.entries[id];
+    else state.ai.provider = id;
+    state.settingsEditing = null;
+    save();
+    renderModelsModule();
+    syncVision();
+  }
+
+  function addProviderCard() {
+    const card = document.createElement("div");
+    card.className = "card add-card";
+    if (!state.settingsAdding) {
+      const button = document.createElement("button");
+      button.className = "ghost mini";
+      button.textContent = "＋ 添加提供商";
+      button.onclick = () => {
+        state.settingsAdding = true;
+        renderModelsModule();
+      };
+      card.appendChild(button);
+      return card;
+    }
+
+    const configured = new Set(configuredProviders().map((p) => p.id));
+    const picker = document.createElement("select");
+    for (const provider of ZH.llmProviders()) {
+      if (configured.has(provider.id)) continue;
+      const option = document.createElement("option");
+      option.value = provider.id;
+      option.textContent = provider.name;
+      picker.appendChild(option);
+    }
+    if (!picker.options.length) {
+      const done = document.createElement("div");
+      done.className = "note";
+      done.textContent = "内置的提供商都已经添加过了。";
+      card.appendChild(done);
+      return card;
+    }
+    card.appendChild(picker);
+
+    const confirm = document.createElement("button");
+    confirm.className = "ghost mini";
+    confirm.textContent = "添加";
+    confirm.onclick = () => {
+      const id = picker.value;
+      if (!id) return;
+      aiEntry(id);
+      state.ai.provider = id;
+      state.settingsEditing = id;
+      state.settingsAdding = false;
+      save();
+      renderModelsModule();
+    };
+    card.appendChild(confirm);
+
+    const cancel = document.createElement("button");
+    cancel.className = "ghost mini";
+    cancel.textContent = "取消";
+    cancel.onclick = () => {
+      state.settingsAdding = false;
+      renderModelsModule();
+    };
+    card.appendChild(cancel);
+    return card;
+  }
+
+  function openSettings() {
+    state.ai.provider = activeProviderId();
+    state.settingsEditing = null;
+    state.settingsAdding = false;
+    el("settingsOverlay").hidden = false;
+    document.body.style.overflow = "hidden";
+    renderSettings();
+  }
+
+  function closeSettings() {
+    el("settingsOverlay").hidden = true;
+    document.body.style.overflow = "";
+  }
+
+  async function fetchModelsFor(base, apiKey, noteEl, picker, modelInput) {
+    if (!base) {
+      noteEl.textContent = "先填 Base URL。";
+      return;
+    }
+    const url = ZH.llmModelsUrl(base);
+    noteEl.textContent = "正在向提供商要清单……";
+    try {
+      const response = await fetch(url, { headers: ZH.llmAuthHeaders(apiKey) });
+      if (!response.ok) {
+        // 401/403 不等于 key 错：很多家（如 MiniMax 的 M Plan 订阅 Key）根本不开放列模型
+        noteEl.textContent = response.status === 401 || response.status === 403
+          ? `${url} 返回 ${response.status}：这个 key 被拒，或者它没有列模型的权限。订阅类 key 常和按量 key 不通用；模型可以直接手填一个已知 id。`
+          : `${url} 返回 ${response.status}。模型可以直接手填。`;
+        return;
+      }
+      const models = ZH.llmParseModels(await response.json());
+      picker.innerHTML = "";
+      if (!models.length) {
+        noteEl.textContent = "这家没有列出任何模型，手填一个 id。";
+        return;
+      }
+      const select = document.createElement("select");
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = `从 ${models.length} 个里挑一个`;
+      select.appendChild(placeholder);
+      for (const id of models) {
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = id;
+        select.appendChild(option);
+      }
+      // 当前填的值正好在清单里就先选上，省一次点击
+      if (models.includes(modelInput.value.trim())) select.value = modelInput.value.trim();
+      select.onchange = () => {
+        if (!select.value) return;
+        modelInput.value = select.value;
+        noteEl.textContent = `选了 ${select.value}，点「保存」生效。`;
+      };
+      picker.appendChild(select);
+      noteEl.textContent = `取到 ${models.length} 个模型，在下面的下拉里挑一个，再点保存。`;
+    } catch (error) {
+      noteEl.textContent =
+        `连不上 ${url}：可能网络不通，也可能这家不允许浏览器直连（这是个本地 file:// 页面）。换一个允许跨域的中转地址试试；模型也可以先手填。`;
+    }
+  }
+
+  /**
+   * 把厂商的 HTTP 错误翻成人话，并且带上它自己说的那句——
+   * 最有信息量的通常是厂商原文（「model does not support image input」这种）。
+   */
+  async function httpError(response, what) {
+    let body = "";
+    try {
+      body = (await response.text()).trim();
+    } catch (error) { /* 读不出就算了 */ }
+    const clipped = body.length > 300 ? `${body.slice(0, 300)}…` : body;
+    const hints = {
+      400: "请求被拒。常见原因：这个模型不支持图像输入，或参数不被接受",
+      401: "key 不被接受",
+      403: "key 没有权限",
+      404: "地址不对，检查 Base URL",
+      413: "图片太大",
+      422: "厂商拒收了这个请求。MiniMax 这类厂商在图片/内容审核不通过时也返回 422（错误码 1027）；先换一张普通照片，仍失败再怀疑模型是否支持图像输入",
+      429: "额度用完或请求太频繁",
+    };
+    const hint = hints[response.status] || (response.status >= 500 ? "厂商服务端出错" : `${what}失败`);
+    return new Error(`HTTP ${response.status} · ${hint}${clipped ? `｜${clipped}` : ""}`);
+  }
+
+  /** 看图写词：图片 → 模型 → 10 个槽位。它没有规则兜底，失败就是这一次什么都不产出。 */
+  function syncVision() {
+    const button = el("vision");
+    if (!button) return;
+    button.disabled = state.visionBusy;
+    // 结果面板在槽位区下方，可能整个在视口外；按钮自己也得动一下，否则看着像没反应
+    button.textContent = state.visionBusy ? "📷 识别中……" : "📷 看图写词";
+    button.title = aiReady()
+      ? "选图、粘贴或把图拖进来，让模型写出结构化提示词"
+      : "先在「设置」里配好模型（要选支持图像输入的模型）";
+  }
+
+  /** 拆解/识别的结果和状态都写在拆解面板里，它可能在视口外，得滚过去。 */
+  function revealDismantle() {
+    const panel = el("dismantlePanel");
+    if (panel && !panel.hidden) panel.scrollIntoView({ block: "nearest" });
+  }
+
+  function visionReject(message) {
+    state.dismantleOpen = true;
+    state.dismantleMsg = message;
+    renderDismantle();
+    revealDismantle();
+  }
+
+  function startVision(file) {
+    if (!file || state.visionBusy) return;
+    if (!ZH.visionAccept().includes(file.type)) {
+      visionReject(`只收 PNG / JPG / WebP，这张是 ${file.type || "未知类型"}。`);
+      return;
+    }
+    if (file.size > ZH.visionMaxBytes()) {
+      visionReject(`这张图 ${(file.size / 1048576).toFixed(1)}MB，超过 20MB 上限。`);
+      return;
+    }
+    if (!aiReady()) {
+      visionReject("还没配好模型。先在「设置」里加一家、填 API Key、选一个支持图像输入的模型。");
+      return;
+    }
+    runVision(file);
+  }
+
+  async function runVision(file) {
+    const ai = currentAi();
+    state.visionBusy = true;
+    state.dismantleOpen = true;
+    state.dismantleResult = null;
+    state.dismantleMsg = `正在让 ${ai.provider.name} / ${ai.model} 看图……`;
+    syncVision();
+    renderDismantle();
+    revealDismantle();
+    try {
+      const shot = await ZH.visionDownscale(file);
+      const dataURL = await ZH.visionBlobToDataURL(shot.blob);
+      const response = await fetch(ZH.llmChatUrl(ai.baseURL), {
+        method: "POST",
+        headers: { ...ZH.llmAuthHeaders(ai.apiKey), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: ai.model,
+          temperature: 0,
+          messages: [{
+            role: "user",
+            content: [
+              { type: "text", text: ZH.visionPrompt() },
+              { type: "image_url", image_url: { url: dataURL } },
+            ],
+          }],
+        }),
+      });
+      if (!response.ok) throw await httpError(response, "识别");
+      const data = await response.json();
+      const content = data?.choices?.[0]?.message?.content;
+      if (!content) {
+        throw new Error(`模型没返回内容（返回体：${JSON.stringify(data).slice(0, 200)}）`);
+      }
+      const parsed = ZH.visionParseSlots(content);
+      if (parsed.error) throw new Error(parsed.error);
+
+      const stored = await libSaveShot(file, {
+        name: file.name || "粘贴的图片",
+        fileName: file.name || "image.png",
+        thumb: await ZH.visionThumb(shot.blob),
+        width: shot.width,
+        height: shot.height,
+      }, parsed.slots, ai);
+
+      state.dismantleResult = { slots: parsed.slots, unmatched: [], stats: { vision: 1, none: 0 } };
+      state.dismantleUndo = null;
+      const savedText = stored.id
+        ? `已存入素材库（${stored.id}，共 ${state.lib.assets.length} 张）`
+        : (stored.skipped || stored.error);
+      state.dismantleMsg = `看图写出 ${Object.keys(parsed.slots).length} 格；${savedText}。确认后点「填入槽位」。`;
+    } catch (error) {
+      state.dismantleResult = null;
+      state.dismantleMsg = `识别没成功（${(error && error.message) || "请求失败"}），什么都没写入。`;
+    } finally {
+      state.visionBusy = false;
+      syncVision();
+      renderDismantle();
+    }
+  }
+
+  /** 拖拽和粘贴都落在整个窗口上：从截图工具里 Ctrl+V 过来，不该还要先点某个框。 */
+  function bindFileDrop() {
+    const overlay = el("dropOverlay");
+    let depth = 0;
+    const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
+
+    window.addEventListener("dragenter", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth += 1;
+      overlay.hidden = false;
+    });
+    window.addEventListener("dragover", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+    });
+    window.addEventListener("dragleave", (event) => {
+      if (!hasFiles(event)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) overlay.hidden = true;
+    });
+    window.addEventListener("drop", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth = 0;
+      overlay.hidden = true;
+      startVision(event.dataTransfer.files[0]);
+    });
+    document.addEventListener("paste", (event) => {
+      const files = Array.from(event.clipboardData?.files || []);
+      if (!files.length) return; // 纯文字粘贴照常走，不拦
+      event.preventDefault();
+      // 不是白名单格式也给 startVision，让它当面拒绝——静默吞掉最难查
+      startVision(files.find((file) => ZH.visionAccept().includes(file.type)) || files[0]);
+    });
+  }
+
+  // ---- 素材库：磁盘真目录（File System Access），布局见 CONTEXT.md「素材」 ----
+
+  function libNote(text) {
+    el("libNote").innerHTML = "";
+    if (!text) return;
+    const span = document.createElement("span");
+    span.textContent = text;
+    el("libNote").appendChild(span);
+  }
+
+  function libSetNote(text, actionLabel, action) {
+    libNote(text);
+    if (!actionLabel) return;
+    const button = document.createElement("button");
+    button.className = "ghost mini";
+    button.textContent = actionLabel;
+    button.onclick = action;
+    el("libNote").appendChild(button);
+  }
+
+  async function libRefresh() {
+    const lib = state.lib;
+    if (!lib.handle) {
+      renderLibrary();
+      return;
+    }
+    if (!(await ZH.libPermission(lib.handle, false))) {
+      renderLibrary();
+      return;
+    }
+    try {
+      lib.assets = await ZH.libList(lib.handle);
+      lib.note = "";
+    } catch (error) {
+      lib.assets = [];
+      lib.note = `读素材库失败：${(error && error.message) || error}`;
+    }
+    renderLibrary();
+  }
+
+  async function libPickFolder() {
+    if (!ZH.libSupported()) {
+      state.lib.note = "这个浏览器不支持选择文件夹（要 Chrome / Edge），素材库用不了。";
+      renderLibrary();
+      return;
+    }
+    try {
+      state.lib.handle = await ZH.libPick();
+      state.lib.assets = [];
+      await libRefresh();
+      await migrateOldShots();
+    } catch (error) {
+      if (error && error.name === "AbortError") return; // 用户按了取消
+      state.lib.note = `选文件夹失败：${(error && error.message) || error}`;
+      renderLibrary();
+    }
+  }
+
+  function renderLibrary() {
+    const lib = state.lib;
+    const supported = ZH.libSupported();
+    el("libPick").textContent = lib.handle ? "换文件夹" : "选文件夹";
+
+    if (!supported) {
+      libNote("这个浏览器不支持「选择文件夹」，素材库需要 Chrome / Edge，并且用 http:// 打开。");
+    } else if (!lib.handle) {
+      libNote("选一个文件夹当素材库，之后每张图写成一个子目录。");
+    } else if (!lib.assets.length && !lib.note) {
+      libNote("库是空的，还没有素材。");
+    } else {
+      libNote(lib.note || "");
+    }
+
+    const assets = ZH.libFilter(lib.assets, { query: lib.query, tags: lib.tags });
+    const band = el("libTags");
+    band.innerHTML = "";
+    for (const [tag, count] of ZH.libTagCounts(lib.assets)) {
+      const chip = document.createElement("button");
+      chip.className = "tag-chip" + (lib.tags.includes(tag) ? " on" : "");
+      chip.textContent = tag;
+      const n = document.createElement("span");
+      n.className = "n";
+      n.textContent = String(count);
+      chip.appendChild(n);
+      chip.onclick = () => {
+        const at = lib.tags.indexOf(tag);
+        if (at >= 0) lib.tags.splice(at, 1);
+        else lib.tags.push(tag);
+        renderLibrary();
+      };
+      band.appendChild(chip);
+    }
+
+    const grid = el("libGrid");
+    grid.innerHTML = "";
+    for (const asset of assets) grid.appendChild(assetCard(asset));
+
+    el("libFoot").textContent = lib.assets.length
+      ? `已显示 ${assets.length} / ${lib.assets.length} 项`
+      : "";
+  }
+
+  function assetCard(asset) {
+    const meta = asset.metadata || {};
+    const card = document.createElement("button");
+    card.className = "asset-card";
+    card.title = meta.title || asset.id;
+
+    const thumb = document.createElement("div");
+    thumb.className = "asset-thumb";
+    if (asset.thumbUrl) {
+      const img = document.createElement("img");
+      img.src = asset.thumbUrl;
+      img.alt = "";
+      img.loading = "lazy";
+      thumb.appendChild(img);
+    }
+    const ext = document.createElement("span");
+    ext.className = "asset-ext";
+    ext.textContent = meta.ext || "IMG";
+    thumb.appendChild(ext);
+    card.appendChild(thumb);
+
+    const body = document.createElement("div");
+    body.className = "asset-body";
+    const name = document.createElement("div");
+    name.className = "asset-name";
+    name.textContent = meta.title || asset.id;
+    body.appendChild(name);
+
+    const sub = document.createElement("div");
+    sub.className = "asset-sub";
+    sub.textContent = `${meta.width || 0} × ${meta.height || 0} · ${meta.model || "—"}`;
+    body.appendChild(sub);
+
+    const tags = Array.isArray(meta.tags) ? meta.tags.slice(0, 3) : [];
+    if (tags.length) {
+      const row = document.createElement("div");
+      row.className = "asset-tags";
+      for (const tag of tags) {
+        const span = document.createElement("span");
+        span.textContent = tag;
+        row.appendChild(span);
+      }
+      body.appendChild(row);
+    }
+    card.appendChild(body);
+    card.onclick = () => openAsset(asset.id);
+    return card;
+  }
+
+  async function openAsset(id) {
+    const asset = state.lib.assets.find((item) => item.id === id);
+    if (!asset) return;
+    state.lib.active = asset;
+    el("assetOverlay").hidden = false;
+    document.body.style.overflow = "hidden";
+    renderAssetDetail();
+    try {
+      el("assetPrompt").value = await ZH.libReadPrompt(state.lib.handle, id);
+    } catch (error) {
+      el("assetPrompt").value = "";
+    }
+  }
+
+  function closeAsset() {
+    el("assetOverlay").hidden = true;
+    document.body.style.overflow = "";
+    state.lib.active = null;
+  }
+
+  function renderAssetDetail() {
+    const asset = state.lib.active;
+    if (!asset) return;
+    const meta = asset.metadata || {};
+    el("assetTitle").textContent = meta.title || asset.id;
+    el("assetImg").src = asset.imageUrl || asset.thumbUrl || "";
+    el("assetMeta").textContent =
+      `${asset.id} · ${meta.width || 0}×${meta.height || 0} · ${meta.model || "—"}`.trim();
+
+    const band = el("assetTags");
+    band.innerHTML = "";
+    const tags = Array.isArray(meta.tags) ? meta.tags : [];
+    if (!tags.length) {
+      const empty = document.createElement("span");
+      empty.className = "note";
+      empty.textContent = "还没有标签";
+      band.appendChild(empty);
+    }
+    for (const tag of tags) {
+      const chip = document.createElement("button");
+      chip.className = "tag-chip on";
+      chip.textContent = tag;
+      const cross = document.createElement("span");
+      cross.className = "n";
+      cross.textContent = "×";
+      chip.appendChild(cross);
+      chip.title = `删掉标签「${tag}」`;
+      chip.onclick = () => changeTags(tags.filter((item) => item !== tag));
+      band.appendChild(chip);
+    }
+  }
+
+  async function changeTags(tags) {
+    const asset = state.lib.active;
+    if (!asset) return;
+    try {
+      asset.metadata = await ZH.libSetTags(state.lib.handle, asset.id, tags);
+      renderAssetDetail();
+      renderLibrary();
+    } catch (error) {
+      state.lib.note = `改标签失败：${(error && error.message) || error}`;
+      renderLibrary();
+    }
+  }
+
+  /** 旧 IndexedDB 里的素材：发现就给一次导入入口，导完清空旧库。 */
+  async function migrateOldShots() {
+    if (!state.lib.handle) return;
+    const count = await ZH.visionCountShots();
+    if (!count) return;
+    libSetNote(`旧素材 ${count} 条还在浏览器里，导入素材库？`, `导入 ${count} 条`, async () => {
+      const rows = await ZH.visionTakeShots();
+      let done = 0;
+      for (const row of rows) {
+        try {
+          await ZH.libSave(state.lib.handle, {
+            name: row.name,
+            fileName: row.name,
+            blob: row.blob,
+            thumb: await ZH.visionThumb(row.blob),
+            width: row.width,
+            height: row.height,
+            slots: row.slots || {},
+            provider: row.provider,
+            model: row.model,
+            createdAt: row.at,
+          });
+          done += 1;
+        } catch (error) { /* 单条失败不挡后面 */ }
+      }
+      await libRefresh();
+      libNote(`已导入 ${done} 条。`);
+    });
+  }
+
+  /** 把这次的图存进磁盘素材库；没选库或没授权就跳过，并说明为什么。 */
+  async function libSaveShot(file, shot, slots, ai) {
+    const lib = state.lib;
+    if (!lib.handle) {
+      return { skipped: "还没选素材库文件夹，这张图没入库。" };
+    }
+    if (!(await ZH.libPermission(lib.handle, true))) {
+      return { skipped: "素材库没有写入权限，这张图没入库。" };
+    }
+    try {
+      const record = await ZH.libSave(lib.handle, {
+        name: shot.name || file.name,
+        fileName: shot.fileName || file.name,
+        blob: file,
+        thumb: shot.thumb,
+        width: shot.width,
+        height: shot.height,
+        slots,
+        provider: ai.provider.name,
+        model: ai.model,
+        createdAt: new Date().toISOString(),
+      });
+      await libRefresh();
+      return record;
+    } catch (error) {
+      return { error: `入库失败：${(error && error.message) || error}` };
+    }
+  }
+
+  function bindResizer() {
+    const bar = el("resizer");
+    let dragging = false;
+    bar.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      dragging = true;
+      bar.classList.add("dragging");
+      document.body.style.userSelect = "none";
+    });
+    window.addEventListener("mousemove", (event) => {
+      if (!dragging) return;
+      const width = Math.round(window.innerWidth - event.clientX - 26);
+      state.libWidth = Math.max(220, Math.min(560, width));
+      document.documentElement.style.setProperty("--lib-w", `${state.libWidth}px`);
+    });
+    window.addEventListener("mouseup", () => {
+      if (!dragging) return;
+      dragging = false;
+      bar.classList.remove("dragging");
+      document.body.style.userSelect = "";
+      save();
+    });
   }
 
   /** 单格重抽：其余字段锁死，抽到的值落地成显式请求值。 */
@@ -418,6 +1566,40 @@
     clearStructured();
     state.free = "";
     update();
+  }
+
+  /**
+   * 复制提示词。Clipboard API 在 file:// 下可能不存在或被拒，所以必须有 execCommand 兜底，
+   * 而且按钮上的字只能反映真实结果——照抄成功但什么都没进剪贴板，比不提示更糟。
+   */
+  let copyTimer = null;
+  async function copyPrompt() {
+    const button = el("copy");
+    const text = el("prompt").value;
+    const say = (label) => {
+      button.textContent = label;
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => { button.textContent = "复制"; }, 1400);
+    };
+    if (!text) {
+      say("没有内容");
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        say("已复制");
+        return;
+      } catch (error) { /* 落到下面的兜底 */ }
+    }
+    try {
+      const area = el("prompt");
+      area.focus();
+      area.select();
+      say(document.execCommand("copy") ? "已复制" : "复制失败");
+    } catch (error) {
+      say("复制失败");
+    }
   }
 
   function batch() {
@@ -787,6 +1969,11 @@
         onlyModule: state.onlyModule, slotOverrides: state.slotOverrides,
         showAll: state.showAll, params: state.params, sizeManual: state.sizeManual,
         variants: state.variants,
+        libWidth: state.libWidth,
+        // shortcut: 收藏只活在本浏览器的 localStorage 里，换机器不同步；要跨机就改成导出的 JSON
+        slotFavs: state.slotFavs,
+        // shortcut: API Key 明文存在这里，和浏览器里其它站点数据同级；要更安全就改成每次手填
+        ai: state.ai,
       }));
     } catch (error) { /* 隐私模式下忽略 */ }
   }
@@ -831,6 +2018,27 @@
     state.params = { ...DEFAULT_PARAMS, ...(saved?.params || {}) };
     state.sizeManual = { width: !!saved?.sizeManual?.width, height: !!saved?.sizeManual?.height };
     state.variants = Array.isArray(saved?.variants) ? saved.variants : [];
+    state.libWidth = Number(saved?.libWidth) || 300;
+    state.slotFavs = {};
+    for (const [key, list] of Object.entries(saved?.slotFavs || {})) {
+      if (Array.isArray(list)) {
+        state.slotFavs[key] = list
+          .filter((entry) => entry && typeof entry.text === "string")
+          .slice(0, FAV_LIMIT);
+      }
+    }
+    state.ai = { provider: "", entries: {}, useModel: false };
+    const savedAi = saved?.ai;
+    if (savedAi && typeof savedAi === "object") {
+      if (typeof savedAi.provider === "string") state.ai.provider = savedAi.provider;
+      state.ai.useModel = Boolean(savedAi.useModel);
+      for (const [id, entry] of Object.entries(savedAi.entries || {})) {
+        // 只认内置的 id：存档里可能残留空键或改名前的旧键
+        if (!entry || typeof entry !== "object") continue;
+        if (!ZH.llmProviders().some((provider) => provider.id === id)) continue;
+        state.ai.entries[id] = entry;
+      }
+    }
 
     el("preset").value = state.preset;
     el("density").value = state.density;
@@ -856,11 +2064,7 @@
     el("clearAll").onclick = clearAll;
     el("batch").onclick = batch;
     el("vsComfy").onclick = compareWithComfy;
-    el("copy").onclick = () => {
-      navigator.clipboard.writeText(el("prompt").value);
-      el("copy").textContent = "已复制";
-      setTimeout(() => { el("copy").textContent = "复制"; }, 1200);
-    };
+    el("copy").onclick = copyPrompt;
     el("download").onclick = () => {
       const blob = new Blob([el("prompt").value], { type: "text/plain;charset=utf-8" });
       const link = document.createElement("a");
@@ -877,10 +2081,76 @@
       if (file) importVariant(file);
     };
 
+    el("dismantleToggle").onclick = toggleDismantle;
+    el("dismantleClose").onclick = toggleDismantle;
+    el("dismantleRun").onclick = runDismantle;
+    el("dismantleFill").onclick = fillDismantle;
+    el("dismantleUndo").onclick = undoDismantle;
+    el("dismantleUseModel").onchange = (e) => {
+      state.ai.useModel = e.target.checked;
+      save();
+      state.dismantleMsg = e.target.checked
+        ? "拆解会先问模型，模型失败自动退回规则。"
+        : "拆解只用规则，不联网。";
+      renderDismantle();
+    };
+
+    el("settings").onclick = openSettings;
+    el("settingsClose").onclick = closeSettings;
+    el("vision").onclick = () => el("visionFile").click();
+    el("visionFile").onchange = (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (file) startVision(file);
+    };
+    bindFileDrop();
+    el("settingsOverlay").onclick = (e) => {
+      if (e.target === el("settingsOverlay")) closeSettings();
+    };
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !el("settingsOverlay").hidden) closeSettings();
+    });
+
     bindParams();
     renderFields();
     renderVariants();
     update();
+    renderDismantle();
+
+    // 素材库：宽度、句柄、列表
+    document.documentElement.style.setProperty("--lib-w", `${state.libWidth || 300}px`);
+    bindResizer();
+    el("libPick").onclick = libPickFolder;
+    el("libSearch").addEventListener("input", (event) => {
+      state.lib.query = event.target.value;
+      renderLibrary();
+    });
+    el("assetClose").onclick = closeAsset;
+    el("assetOverlay").onclick = (event) => {
+      if (event.target === el("assetOverlay")) closeAsset();
+    };
+    el("assetCopy").onclick = () => {
+      const text = el("assetPrompt").value;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+    };
+    el("assetTagInput").onkeydown = (event) => {
+      if (event.key !== "Enter") return;
+      const value = event.target.value.trim();
+      event.target.value = "";
+      if (!value) return;
+      const current = (state.lib.active && state.lib.active.metadata && state.lib.active.metadata.tags) || [];
+      if (current.includes(value)) return;
+      changeTags(current.concat([value]));
+    };
+    renderLibrary();
+    ZH.libRestore().then(async (handle) => {
+      if (!handle) return;
+      state.lib.handle = handle;
+      await libRefresh();
+      if (state.lib.handle) await migrateOldShots();
+    });
   }
 
   ZH.initUI = init;
