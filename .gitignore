@@ -15,3 +15,6 @@ __pycache__/
 # 评分表临时文件
 eval/*.csv.tmp
 
+# run.bat 起的本地服务写的 PID 文件
+.server-*.pid
+

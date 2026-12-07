@@ -10,7 +10,11 @@ ComfyUI 插件 `ComfyUI-Z-Image-Prompt-Builder`（VividMuse 中文提示词生�
 
 ## 用
 
-双击 `dist/index.html` 即可，不需要 ComfyUI、不需要起服务器。
+**双击 `run.bat`**：起本地服务并自动打开页面（`http://127.0.0.1:8801/dist/index.html`）。
+已经在跑就直接重启——先停掉本项目在这个端口上的实例，再起新的。关掉窗口即停服务。
+换端口：`set PORT=8802` 后重开。
+
+也可以双击 `dist/index.html` 直接用，**但素材库要 `http://` 才行**（浏览器在 `file://` 下禁用选文件夹）。
 
 ### 左栏：核心字段
 
