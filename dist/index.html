@@ -20,6 +20,8 @@ body {
   font: 14px/1.6 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
 }
 .top { padding: 18px 22px 6px; }
+/* 设置在标题这一行的右端：它是应用级配置，不跟着「预设与随机」折叠 */
+.top-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .top h1 { margin: 0; font-size: 19px; }
 .sub { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 
@@ -222,7 +224,10 @@ button.mini:disabled:hover { border-color: var(--line); }
 </head>
 <body>
 <header class="top">
-  <h1>Z-Image 中文提示词生成器</h1>
+  <div class="top-row">
+    <h1>Z-Image 中文提示词生成器</h1>
+    <button id="settings" class="ghost" title="配置模型提供商，拆解时可以用模型代替规则">⚙ 设置</button>
+  </div>
   <p class="sub">VividMuse 插件的网页复刻版 · 同预设同种子，输出与插件逐字一致 · 核心字段 + 采样参数 + 变体工作台</p>
 </header>
 
@@ -240,7 +245,6 @@ button.mini:disabled:hover { border-color: var(--line); }
       <button id="onlyModule" class="ghost">仅启用当前模块</button>
       <button id="clearStructured" class="ghost">清空结构化模块</button>
       <button id="clearAll" class="ghost">全部清空</button>
-      <button id="settings" class="ghost" title="配置模型提供商，拆解时可以用模型代替规则">设置</button>
       <button id="vision" class="ghost" title="选图、粘贴或把图拖进来，用模型写出结构化提示词">📷 看图写词</button>
       <input id="visionFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
     </div>
@@ -4613,9 +4617,21 @@ button.mini:disabled:hover { border-color: var(--line); }
       return;
     }
     if (!(await ZH.libPermission(lib.handle, false))) {
-      // 刷新后权限会退回 prompt，这时说「库是空的」是撒谎
-      lib.note = "素材库还没拿到读写权限，点「换文件夹」或「上传」重新授权一次。";
+      // 句柄存得住，权限存不住：浏览器默认只给「本次访问」，新开页面得再点一下。
+      // 这条分支以前让人去点「换文件夹」重选目录，现在用存下的句柄直接要一次权限。
+      lib.note = "素材库文件夹还记得，但浏览器把访问权限收回去了。点「恢复访问」重新授权；"
+        + "弹窗里选「每次访问时都允许」，以后新开页面就自动读出来了。";
       renderLibrary();
+      libSetNote(lib.note, "恢复访问", async () => {
+        const granted = await ZH.libPermission(lib.handle, true).catch(() => false);
+        if (granted) {
+          lib.note = "";
+          await libRefresh();
+        } else {
+          lib.note = "没拿到权限，素材库暂时读不出来。";
+          renderLibrary();
+        }
+      });
       return;
     }
     try {

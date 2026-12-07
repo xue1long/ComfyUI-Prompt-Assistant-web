@@ -6,6 +6,9 @@ node_modules/
 # 出图产物在 ComfyUI/output/，这里只留评分表
 eval/*.png
 
+# 素材库是用户本机数据（原图 + 提示词），不进仓库
+library/items/
+
 # DSH 项目记忆（运行态，不属于本项目）
 .dsh-project-memory/
 __pycache__/

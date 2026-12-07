@@ -1557,9 +1557,21 @@
       return;
     }
     if (!(await ZH.libPermission(lib.handle, false))) {
-      // 刷新后权限会退回 prompt，这时说「库是空的」是撒谎
-      lib.note = "素材库还没拿到读写权限，点「换文件夹」或「上传」重新授权一次。";
+      // 句柄存得住，权限存不住：浏览器默认只给「本次访问」，新开页面得再点一下。
+      // 这条分支以前让人去点「换文件夹」重选目录，现在用存下的句柄直接要一次权限。
+      lib.note = "素材库文件夹还记得，但浏览器把访问权限收回去了。点「恢复访问」重新授权；"
+        + "弹窗里选「每次访问时都允许」，以后新开页面就自动读出来了。";
       renderLibrary();
+      libSetNote(lib.note, "恢复访问", async () => {
+        const granted = await ZH.libPermission(lib.handle, true).catch(() => false);
+        if (granted) {
+          lib.note = "";
+          await libRefresh();
+        } else {
+          lib.note = "没拿到权限，素材库暂时读不出来。";
+          renderLibrary();
+        }
+      });
       return;
     }
     try {

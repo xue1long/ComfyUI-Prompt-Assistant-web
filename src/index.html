@@ -8,7 +8,10 @@
 </head>
 <body>
 <header class="top">
-  <h1>Z-Image 中文提示词生成器</h1>
+  <div class="top-row">
+    <h1>Z-Image 中文提示词生成器</h1>
+    <button id="settings" class="ghost" title="配置模型提供商，拆解时可以用模型代替规则">⚙ 设置</button>
+  </div>
   <p class="sub">VividMuse 插件的网页复刻版 · 同预设同种子，输出与插件逐字一致 · 核心字段 + 采样参数 + 变体工作台</p>
 </header>
 
@@ -26,7 +29,6 @@
       <button id="onlyModule" class="ghost">仅启用当前模块</button>
       <button id="clearStructured" class="ghost">清空结构化模块</button>
       <button id="clearAll" class="ghost">全部清空</button>
-      <button id="settings" class="ghost" title="配置模型提供商，拆解时可以用模型代替规则">设置</button>
       <button id="vision" class="ghost" title="选图、粘贴或把图拖进来，用模型写出结构化提示词">📷 看图写词</button>
       <input id="visionFile" type="file" accept="image/png,image/jpeg,image/webp" hidden>
     </div>
