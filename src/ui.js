@@ -97,12 +97,21 @@
     dismantleMsg: "",
     dismantleBusy: false,
     visionBusy: false,
+    uploadBusy: false,
+    assetBusy: false,
     ai: { provider: "", entries: {}, useModel: false },
     settingsSection: "models",
     settingsEditing: null,
     settingsAdding: false,
     libWidth: 300,
     lib: { handle: null, assets: [], tags: [], query: "", note: "", active: null },
+    // 反推图词 = 看图写词的另一个后端。这一层只存配置，功能入口还没接
+    reverse: { url: "http://127.0.0.1:8188", workflow: "", imageNode: "", textNode: "", enabled: false, presetVersion: "" },
+    reverseEditing: false,
+    reverseMigrated: false,
+    reverseBackup: false,
+    // 素材详情里记住的后端：提供商 id 或 "comfyui"；空 = 跟着设置里的当前提供商
+    assetBackend: "",
     showAll: false,
     params: { ...DEFAULT_PARAMS },
     sizeManual: { width: false, height: false },
@@ -704,8 +713,8 @@
     return state.ai.entries[id];
   }
 
-  function currentAi() {
-    const provider = ZH.llmProvider(activeProviderId());
+  function currentAi(providerId) {
+    const provider = ZH.llmProvider(providerId || activeProviderId());
     const entry = state.ai.entries[provider.id] || {};
     return {
       provider,
@@ -715,13 +724,13 @@
     };
   }
 
-  function aiReady() {
-    const ai = currentAi();
+  function aiReady(providerId) {
+    const ai = currentAi(providerId);
     return Boolean(ai.baseURL && ai.apiKey && ai.model);
   }
 
   /** 设置页的分类导航。以后加模块就往这里加一项，右边换面板。 */
-  const SETTINGS_SECTIONS = [{ id: "models", name: "模型" }];
+  const SETTINGS_SECTIONS = [{ id: "models", name: "模型" }, { id: "reverse", name: "反推图词" }];
 
   function renderSettingsNav() {
     const nav = el("settingsNav");
@@ -736,13 +745,14 @@
       };
       nav.appendChild(button);
     }
-    el("settingsModule").hidden = state.settingsSection !== "models";
+    el("modelsBody").hidden = state.settingsSection !== "models";
+    el("reverseBody").hidden = state.settingsSection !== "reverse";
   }
 
   function renderSettings() {
     renderSettingsNav();
-    if (state.settingsSection !== "models") return;
-    renderModelsModule();
+    if (state.settingsSection === "reverse") renderReverseModule();
+    else renderModelsModule();
   }
 
   function isEmptyEntry(entry) {
@@ -989,10 +999,304 @@
     return card;
   }
 
+  // ---- 反推图词：看图写词的另一个后端（ComfyUI）。只存配置，还没接到按钮上 ----
+
+  function renderReverseModule() {
+    const box = el("reverseBody");
+    if (!box) return;
+    box.innerHTML = "";
+    const cfg = state.reverse;
+
+    const card = document.createElement("div");
+    card.className = "card";
+
+    const head = document.createElement("div");
+    head.className = "card-head";
+    const dot = document.createElement("span");
+    dot.className = "dot" + (cfg.enabled && cfg.url ? " on" : "");
+    dot.title = cfg.enabled ? "已启用（功能还没接上）" : "未启用";
+    head.appendChild(dot);
+
+    const name = document.createElement("span");
+    name.className = "card-name";
+    name.textContent = "ComfyUI";
+    head.appendChild(name);
+
+    const meta = document.createElement("span");
+    meta.className = "card-meta";
+    meta.textContent = cfg.url || "同源（ComfyUI 自己的端口）";
+    head.appendChild(meta);
+
+    const ops = document.createElement("span");
+    ops.className = "card-ops";
+    const edit = document.createElement("button");
+    edit.className = "ghost mini";
+    edit.textContent = state.reverseEditing ? "收起" : "编辑";
+    edit.onclick = () => {
+      state.reverseEditing = !state.reverseEditing;
+      renderReverseModule();
+    };
+    ops.appendChild(edit);
+    head.appendChild(ops);
+    card.appendChild(head);
+    if (state.reverseEditing) card.appendChild(reverseEditor());
+    box.appendChild(card);
+    box.appendChild(reverseStatusLine());
+
+    const hint = document.createElement("div");
+    hint.className = "note";
+    hint.textContent = "反推图词是看图写词的另一个后端：图和「模型」换成你自己的 ComfyUI。配好并启用后，素材详情的「读图写词」下拉里就能选它。";
+    box.appendChild(hint);
+  }
+
+  /** 版本对不上就在这里明说：一行状态 + 一键归位，别让人对着存档猜跑的是哪版。 */
+  function reverseStatusLine() {
+    const box = document.createElement("div");
+    if (state.reverseMigrated) {
+      const migrated = document.createElement("div");
+      migrated.className = "note";
+      const version = (ZH.REVERSE_PRESET && ZH.REVERSE_PRESET.version) || "版";
+      migrated.textContent = `老存档已升级到内置 ${version}` +
+        (state.reverseBackup ? "，旧工作流备份在 localStorage['zh-prompt-web.reverse-backup']。" : "。");
+      box.appendChild(migrated);
+    }
+    box.appendChild(reverseStatusRow());
+    return box;
+  }
+
+  function reverseStatusRow() {
+    const preset = ZH.REVERSE_PRESET;
+    const version = (preset && preset.version) || "内置";
+    const status = document.createElement("div");
+    status.className = "note";
+    let saved = null;
+    try {
+      saved = state.reverse.workflow ? JSON.parse(state.reverse.workflow) : null;
+    } catch (error) {
+      saved = null;
+    }
+    if (!state.reverse.workflow) {
+      status.textContent = `还没配工作流：点「编辑」或直接「用内置 ${version}」。`;
+      return status;
+    }
+    if (!saved) {
+      status.textContent = `存档里的工作流不是合法 JSON，读图写词会直接被拒。点「用内置 ${version}」修回来。`;
+    } else if (ZH.comfyIsBuiltin(saved, preset && preset.workflow)) {
+      status.textContent = `内置 ${version} · 当前 ${version}（指纹 ${ZH.comfyHash(saved)}）`;
+      return status;
+    } else {
+      status.textContent = `内置 ${version} · 当前是自定义工作流（指纹 ${ZH.comfyHash(saved)}）`;
+    }
+    const use = document.createElement("button");
+    use.className = "ghost mini";
+    use.textContent = `用内置 ${version}`;
+    use.onclick = useBuiltinReverse;
+    status.appendChild(document.createTextNode(" "));
+    status.appendChild(use);
+    return status;
+  }
+
+  /** 一步归位：换成内置那版，地址和启用状态保持不动。 */
+  function useBuiltinReverse() {
+    const preset = ZH.REVERSE_PRESET;
+    if (!preset || !preset.workflow) return;
+    state.reverse = {
+      url: state.reverse.url,
+      workflow: JSON.stringify(preset.workflow, null, 2),
+      imageNode: preset.imageNode || "",
+      textNode: preset.textNode || "",
+      enabled: state.reverse.enabled,
+      presetVersion: preset.version || "",
+    };
+    state.reverseEditing = false;
+    save();
+    renderReverseModule();
+  }
+
+  function reverseEditor() {
+    const cfg = state.reverse;
+    const box = document.createElement("div");
+    box.className = "card-body";
+
+    const hint = document.createElement("div");
+    hint.className = "note";
+    hint.textContent = "在 ComfyUI 里搭一条「加载图 → 反推 → 文本输出」的工作流，用「导出（API）」存成 JSON 再粘进来。";
+    box.appendChild(hint);
+
+    const url = makeField("地址", cfg.url || "");
+    url.input.placeholder = "留空 = 同源（页面从 ComfyUI 的端口打开时）；否则填 http://127.0.0.1:8188";
+    box.appendChild(url.label);
+
+    const flowLabel = document.createElement("label");
+    flowLabel.className = "card-field";
+    flowLabel.appendChild(document.createTextNode("工作流 JSON（API 格式）"));
+    const flow = document.createElement("textarea");
+    flow.rows = 8;
+    flow.spellcheck = false;
+    flow.className = "reverse-workflow";
+    flow.placeholder = '{ "3": { "class_type": "LoadImage", "inputs": { "image": "x.png" } }, … }';
+    flow.value = cfg.workflow || "";
+    flowLabel.appendChild(flow);
+    box.appendChild(flowLabel);
+
+    const note = document.createElement("div");
+    note.className = "note";
+
+    const pickRow = document.createElement("div");
+    pickRow.className = "ops";
+    const pick = document.createElement("button");
+    pick.className = "ghost mini";
+    pick.textContent = "从文件读";
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = ".json,application/json";
+    file.hidden = true;
+    pick.onclick = () => file.click();
+    file.onchange = async () => {
+      const chosen = file.files && file.files[0];
+      file.value = "";
+      if (!chosen) return;
+      try {
+        flow.value = await chosen.text();
+        note.textContent = `已读入 ${chosen.name}`;
+      } catch (error) {
+        note.textContent = `读文件失败：${(error && error.message) || error}`;
+      }
+    };
+    pickRow.appendChild(pick);
+    pickRow.appendChild(file);
+    box.appendChild(pickRow);
+
+    const ids = document.createElement("div");
+    ids.className = "reverse-ids";
+    const imageId = makeField("图片输入节点 id", cfg.imageNode || "");
+    imageId.input.placeholder = "3";
+    const textId = makeField("文本输出节点 id", cfg.textNode || "");
+    textId.input.placeholder = "9";
+    ids.appendChild(imageId.label);
+    ids.appendChild(textId.label);
+    box.appendChild(ids);
+
+    const enabledLabel = document.createElement("label");
+    enabledLabel.className = "inline";
+    const enabled = document.createElement("input");
+    enabled.type = "checkbox";
+    enabled.checked = Boolean(cfg.enabled);
+    enabledLabel.appendChild(enabled);
+    enabledLabel.appendChild(document.createTextNode(" 启用（只记住这个意图，看图写词还是走 LLM）"));
+    box.appendChild(enabledLabel);
+
+    const ops = document.createElement("div");
+    ops.className = "ops";
+    const preset = ZH.REVERSE_PRESET;
+    if (preset && preset.workflow) {
+      const load = document.createElement("button");
+      load.className = "ghost mini";
+      load.textContent = `载入内置：${preset.name}`;
+      load.onclick = () => {
+        flow.value = JSON.stringify(preset.workflow, null, 2);
+        imageId.input.value = preset.imageNode || "";
+        textId.input.value = preset.textNode || "";
+        note.textContent = `已载入内置工作流（${preset.name}），点「保存」生效`;
+      };
+      ops.appendChild(load);
+    }
+    const saveButton = document.createElement("button");
+    saveButton.className = "ghost mini";
+    saveButton.textContent = "保存";
+    saveButton.onclick = () => commitReverse({
+      url: url.input.value,
+      workflow: flow.value,
+      imageNode: imageId.input.value,
+      textNode: textId.input.value,
+      enabled: enabled.checked,
+    }, note);
+    const testButton = document.createElement("button");
+    testButton.className = "ghost mini";
+    testButton.textContent = "测试连通";
+    testButton.onclick = () => testReverse(url.input, note);
+    const cancel = document.createElement("button");
+    cancel.className = "ghost mini";
+    cancel.textContent = "取消";
+    cancel.onclick = () => {
+      state.reverseEditing = false;
+      renderReverseModule();
+    };
+    ops.appendChild(saveButton);
+    ops.appendChild(testButton);
+    ops.appendChild(cancel);
+    box.appendChild(ops);
+    box.appendChild(note);
+    return box;
+  }
+
+  /** 显式保存：校验全过才落盘，不然框里的半截 JSON 会进存档。 */
+  function commitReverse(draft, note) {
+    const checked = ZH.comfyReverseCheck(draft);
+    if (checked.error) {
+      note.textContent = checked.error;
+      return;
+    }
+    state.reverse = {
+      url: checked.url,
+      workflow: String(draft.workflow || "").trim(),
+      imageNode: checked.imageNode,
+      textNode: checked.textNode,
+      enabled: Boolean(draft.enabled),
+      // 和内置一致就记版本号；改过就记 custom，别让它冒充 v7
+      presetVersion: (ZH.REVERSE_PRESET && ZH.comfyIsBuiltin(checked.graph, ZH.REVERSE_PRESET.workflow))
+        ? (ZH.REVERSE_PRESET.version || "")
+        : "custom",
+    };
+    state.reverseEditing = false;
+    save();
+    renderReverseModule();
+  }
+
+  /** 连通检查：只显示这一次，不落盘——存下来会在 ComfyUI 关了之后误导人。 */
+  async function testReverse(urlInput, note) {
+    const base = String(urlInput.value || "").trim().replace(/\/+$/, "");
+    const label = base || "同源（相对路径）";
+    note.textContent = `正在连 ${label}…`;
+    try {
+      const response = await fetch(ZH.comfyStatsUrl(base));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const stats = await response.json();
+      const version = stats?.system?.comfyui_version || "未知版本";
+      const device = stats?.devices?.[0]?.name || "";
+      note.textContent = `连上了：ComfyUI ${version}${device ? ` · ${device}` : ""}（${label}）`;
+    } catch (error) {
+      note.textContent =
+        `连不上（${(error && error.message) || error}）。${label} 这个地址浏览器访问不了：` +
+        `页面从 ComfyUI 的端口打开就把地址留空（同源）；否则得给 ComfyUI 加 --enable-cors-header "*" 或走中继。`;
+      // 8188 是最常见的“直连必然被拒”的地址：给一个一键换到中继的出口
+      if (/:8188$/.test(base)) {
+        const relay = "http://127.0.0.1:8124";
+        const use = document.createElement("button");
+        use.className = "ghost mini";
+        use.textContent = `改走中继 ${relay}`;
+        use.onclick = () => {
+          urlInput.value = relay;
+          // 连上就把地址真正存下来：只填输入框不保存，读图写词那边仍在用旧地址
+          Promise.resolve(testReverse(urlInput, note)).then(() => {
+            if (!note.textContent.startsWith("连上了")) return;
+            state.reverse.url = relay;
+            save();
+            syncAssetVision();
+            note.textContent += "（地址已保存，读图写词会用它）";
+          });
+        };
+        note.appendChild(document.createTextNode(" "));
+        note.appendChild(use);
+      }
+    }
+  }
+
   function openSettings() {
     state.ai.provider = activeProviderId();
     state.settingsEditing = null;
     state.settingsAdding = false;
+    state.reverseEditing = false;
     el("settingsOverlay").hidden = false;
     document.body.style.overflow = "hidden";
     renderSettings();
@@ -1116,6 +1420,38 @@
     runVision(file);
   }
 
+  /**
+   * 图压好之后那一段：发请求、校验回来的 10 个键。
+   * 工作台「看图写词」和素材详情「读图写词」两个入口共用。
+   */
+  async function askVisionSlots(shot, ai) {
+    const dataURL = await ZH.visionBlobToDataURL(shot.blob);
+    const response = await fetch(ZH.llmChatUrl(ai.baseURL), {
+      method: "POST",
+      headers: { ...ZH.llmAuthHeaders(ai.apiKey), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: ai.model,
+        temperature: 0,
+        messages: [{
+          role: "user",
+          content: [
+            { type: "text", text: ZH.visionPrompt() },
+            { type: "image_url", image_url: { url: dataURL } },
+          ],
+        }],
+      }),
+    });
+    if (!response.ok) throw await httpError(response, "识别");
+    const data = await response.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (!content) {
+      throw new Error(`模型没返回内容（返回体：${JSON.stringify(data).slice(0, 200)}）`);
+    }
+    const parsed = ZH.visionParseSlots(content);
+    if (parsed.error) throw new Error(parsed.error);
+    return parsed.slots;
+  }
+
   async function runVision(file) {
     const ai = currentAi();
     state.visionBusy = true;
@@ -1127,30 +1463,7 @@
     revealDismantle();
     try {
       const shot = await ZH.visionDownscale(file);
-      const dataURL = await ZH.visionBlobToDataURL(shot.blob);
-      const response = await fetch(ZH.llmChatUrl(ai.baseURL), {
-        method: "POST",
-        headers: { ...ZH.llmAuthHeaders(ai.apiKey), "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: ai.model,
-          temperature: 0,
-          messages: [{
-            role: "user",
-            content: [
-              { type: "text", text: ZH.visionPrompt() },
-              { type: "image_url", image_url: { url: dataURL } },
-            ],
-          }],
-        }),
-      });
-      if (!response.ok) throw await httpError(response, "识别");
-      const data = await response.json();
-      const content = data?.choices?.[0]?.message?.content;
-      if (!content) {
-        throw new Error(`模型没返回内容（返回体：${JSON.stringify(data).slice(0, 200)}）`);
-      }
-      const parsed = ZH.visionParseSlots(content);
-      if (parsed.error) throw new Error(parsed.error);
+      const slots = await askVisionSlots(shot, ai);
 
       const stored = await libSaveShot(file, {
         name: file.name || "粘贴的图片",
@@ -1158,14 +1471,14 @@
         thumb: await ZH.visionThumb(shot.blob),
         width: shot.width,
         height: shot.height,
-      }, parsed.slots, ai);
+      }, slots, ai);
 
-      state.dismantleResult = { slots: parsed.slots, unmatched: [], stats: { vision: 1, none: 0 } };
+      state.dismantleResult = { slots, unmatched: [], stats: { vision: 1, none: 0 } };
       state.dismantleUndo = null;
       const savedText = stored.id
         ? `已存入素材库（${stored.id}，共 ${state.lib.assets.length} 张）`
         : (stored.skipped || stored.error);
-      state.dismantleMsg = `看图写出 ${Object.keys(parsed.slots).length} 格；${savedText}。确认后点「填入槽位」。`;
+      state.dismantleMsg = `看图写出 ${Object.keys(slots).length} 格；${savedText}。确认后点「填入槽位」。`;
     } catch (error) {
       state.dismantleResult = null;
       state.dismantleMsg = `识别没成功（${(error && error.message) || "请求失败"}），什么都没写入。`;
@@ -1181,31 +1494,34 @@
     const overlay = el("dropOverlay");
     let depth = 0;
     const hasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
+    // 上传浮层开着时，图和文字都归它，别再抢去跑模型
+    const busyWithUpload = () => !el("uploadOverlay").hidden;
 
     window.addEventListener("dragenter", (event) => {
-      if (!hasFiles(event)) return;
+      if (busyWithUpload() || !hasFiles(event)) return;
       event.preventDefault();
       depth += 1;
       overlay.hidden = false;
     });
     window.addEventListener("dragover", (event) => {
-      if (!hasFiles(event)) return;
+      if (busyWithUpload() || !hasFiles(event)) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
     });
     window.addEventListener("dragleave", (event) => {
-      if (!hasFiles(event)) return;
+      if (busyWithUpload() || !hasFiles(event)) return;
       depth = Math.max(0, depth - 1);
       if (!depth) overlay.hidden = true;
     });
     window.addEventListener("drop", (event) => {
-      if (!hasFiles(event)) return;
+      if (busyWithUpload() || !hasFiles(event)) return;
       event.preventDefault();
       depth = 0;
       overlay.hidden = true;
       startVision(event.dataTransfer.files[0]);
     });
     document.addEventListener("paste", (event) => {
+      if (busyWithUpload()) return;
       const files = Array.from(event.clipboardData?.files || []);
       if (!files.length) return; // 纯文字粘贴照常走，不拦
       event.preventDefault();
@@ -1241,6 +1557,8 @@
       return;
     }
     if (!(await ZH.libPermission(lib.handle, false))) {
+      // 刷新后权限会退回 prompt，这时说「库是空的」是撒谎
+      lib.note = "素材库还没拿到读写权限，点「换文件夹」或「上传」重新授权一次。";
       renderLibrary();
       return;
     }
@@ -1372,6 +1690,9 @@
     el("assetOverlay").hidden = false;
     document.body.style.overflow = "hidden";
     renderAssetDetail();
+    renderAssetBackend();
+    assetNote(assetBackendHint());
+    syncAssetVision();
     try {
       el("assetPrompt").value = await ZH.libReadPrompt(state.lib.handle, id);
     } catch (error) {
@@ -1414,6 +1735,173 @@
       chip.title = `删掉标签「${tag}」`;
       chip.onclick = () => changeTags(tags.filter((item) => item !== tag));
       band.appendChild(chip);
+    }
+  }
+
+  // ---- 素材详情里的读图写词：结果直接写回这条素材，不走工作台槽位 ----
+
+  function assetNote(text) {
+    el("assetNote").textContent = text || "";
+  }
+
+  /** ComfyUI 这条后端能不能用：启用 + 配置校验全过。 */
+  function comfyReady() {
+    return Boolean(state.reverse.enabled) && !ZH.comfyReverseCheck(state.reverse).error;
+  }
+
+  /** 这条素材真正会用的后端：记住的那个，失效就回退到设置里的当前提供商。 */
+  function assetBackend() {
+    const want = state.assetBackend;
+    if (want === "comfyui" && comfyReady()) return "comfyui";
+    if (want && want !== "comfyui" && state.ai.entries[want]) return want;
+    return activeProviderId();
+  }
+
+  /** 记住的后端因为配置没了而失效时直说一句，别让人对着下拉猜。 */
+  function assetBackendHint() {
+    const want = state.assetBackend;
+    const active = assetBackend();
+    if (!want || want === active) return "";
+    const fallback = ZH.llmProvider(active).name;
+    return want === "comfyui"
+      ? `ComfyUI 还没启用（设置 → 反推图词），这条改走 ${fallback}。`
+      : `提供商 ${want} 已经移除，这条改走 ${fallback}。`;
+  }
+
+  function renderAssetBackend() {
+    const select = el("assetBackend");
+    select.innerHTML = "";
+    for (const provider of ZH.llmProviders()) {
+      if (!state.ai.entries[provider.id]) continue;
+      const option = document.createElement("option");
+      option.value = provider.id;
+      option.textContent = provider.name;
+      select.appendChild(option);
+    }
+    const comfy = document.createElement("option");
+    comfy.value = "comfyui";
+    comfy.textContent = comfyReady() ? "ComfyUI（本机）" : "ComfyUI（未配置）";
+    comfy.disabled = !comfyReady();
+    select.appendChild(comfy);
+    const active = assetBackend();
+    select.value = active;
+    select.title = active === "comfyui"
+      ? "跑设置里那条 ComfyUI 工作流"
+      : "把图交给选中的 LLM 提供商";
+  }
+
+  function syncAssetVision() {
+    const button = el("assetVision");
+    if (!button) return;
+    const active = assetBackend();
+    const ready = active === "comfyui" ? comfyReady() : aiReady(active);
+    button.disabled = state.assetBusy;
+    button.textContent = state.assetBusy ? "识别中…" : "读图写词";
+    button.title = !ready
+      ? (active === "comfyui"
+        ? "先在「设置 → 反推图词」里配好并启用 ComfyUI"
+        : "先在「设置」里配好这家提供商（要选支持图像输入的模型）")
+      : (active === "comfyui"
+        ? "跑本机 ComfyUI 的工作流，把 10 格提示词写回这条素材（旧提示词另存 prompt.prev.md）"
+        : "让模型看这张图，把提示词写回这条素材（旧提示词另存 prompt.prev.md）");
+  }
+
+  /**
+   * ComfyUI 后端：上传图 → 把文件名填进图片节点 → 提交 → 轮询 /history → 取文本。
+   * 只认「同样的 10 键 JSON」，吐标签串反推节点的就该去改工作流。
+   */
+  async function runComfyReverse(file) {
+    const cfg = ZH.comfyReverseCheck(state.reverse);
+    if (cfg.error) throw new Error(cfg.error);
+
+    const form = new FormData();
+    form.append("image", file, ZH.libSafeName(file.name || "image.png"));
+    const upload = await fetch(ZH.comfyUploadUrl(cfg.url), { method: "POST", body: form });
+    if (!upload.ok) throw new Error(`上传图片失败（HTTP ${upload.status}）`);
+    const uploaded = await upload.json();
+    const name = uploaded.name || uploaded.filename || ZH.libSafeName(file.name || "image.png");
+
+    const graph = JSON.parse(JSON.stringify(cfg.graph));
+    const node = graph[cfg.imageNode];
+    const field = ZH.comfyImageField(node);
+    if (!field) throw new Error(`工作流的节点 ${cfg.imageNode} 里没有能填文件名的输入字段`);
+    node.inputs[field] = name;
+
+    const submit = await fetch(ZH.comfyPromptUrl(cfg.url), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: graph }),
+    });
+    const queued = await submit.json();
+    if (queued.error) throw new Error(`ComfyUI 拒绝了这条工作流：${JSON.stringify(queued.error).slice(0, 200)}`);
+
+    const promptId = queued.prompt_id;
+    // 实测：Qwen3VL 8B 冷启动跑一次约 110 秒（含加载模型），所以给 180 秒
+    for (let i = 0; i < 360; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const history = await (await fetch(ZH.comfyHistoryUrl(cfg.url, promptId))).json();
+      const run = history && history[promptId];
+      if (!run) continue;
+      const text = ZH.comfyOutputText(run.outputs, cfg.textNode);
+      if (!text) continue;
+      const parsed = ZH.visionParseSlots(text);
+      if (parsed.error) throw new Error(`ComfyUI 的输出不是 10 键 JSON（${parsed.error}）`);
+      return parsed.slots;
+    }
+    throw new Error("等待 ComfyUI 超时（180 秒）");
+  }
+
+  async function assetVision() {
+    const asset = state.lib.active;
+    if (!asset || state.assetBusy) return;
+    const backend = assetBackend();
+    if (backend === "comfyui" && !comfyReady()) {
+      assetNote("ComfyUI 还没配好。先在「设置 → 反推图词」里填地址、工作流和两个节点 id 并勾上启用。");
+      return;
+    }
+    if (backend !== "comfyui" && !aiReady(backend)) {
+      assetNote("这家提供商还没配好。先在「设置」里填 API Key 并选一个支持图像输入的模型。");
+      return;
+    }
+    const ai = backend === "comfyui" ? null : currentAi(backend);
+    const origin = (asset.metadata && asset.metadata.origin && asset.metadata.origin.file) || "";
+    state.assetBusy = true;
+    syncAssetVision();
+    assetNote(`正在让 ${ai ? `${ai.provider.name} / ${ai.model}` : "本机 ComfyUI"} 看图……`);
+    try {
+      const picked = await ZH.libReadImage(state.lib.handle, asset.id, origin);
+      if (!picked) throw new Error("这条素材的原图和缩略图都读不出来");
+      const slots = ai
+        ? await askVisionSlots(await ZH.visionDownscale(picked.file), ai)
+        : await runComfyReverse(picked.file);
+      // 画幅是事实：按素材的真实宽高校正，模型说反了也按对的上
+      ZH.visionFixAspect(slots, asset.metadata && asset.metadata.width, asset.metadata && asset.metadata.height);
+      // ComfyUI 没有模型名，provider 记成它自己，卡片上就不会假装是某家 LLM
+      await ZH.libSetPrompt(state.lib.handle, asset.id, slots, ai || { provider: { name: "ComfyUI" }, model: "" });
+
+      await libRefresh();
+      const written = `已写回 ${Object.keys(slots).length} 格提示词${picked.fromThumb ? "（原图读不到，用的是缩略图）" : ""}`;
+      const fresh = state.lib.assets.find((item) => item.id === asset.id);
+      if (fresh && state.lib.active && state.lib.active.id === asset.id) {
+        state.lib.active = fresh;
+        renderAssetDetail();
+        el("assetPrompt").value = await ZH.libReadPrompt(state.lib.handle, asset.id);
+        assetNote(written);
+      } else {
+        // 人把浮层关了，结果照样落地，写到素材库那行
+        state.lib.note = `${asset.id} ${written}`;
+        renderLibrary();
+      }
+    } catch (error) {
+      const message = (error && error.message) || "请求失败";
+      const where = ai ? "" : `（ComfyUI ${state.reverse.url || "同源"}）`;
+      const cors = /Failed to fetch|NetworkError|Load failed/i.test(message)
+        ? "：连不上这个地址，多半是浏览器 CORS 拦截——把地址改成 http://127.0.0.1:8124（中继）并保存，或给 ComfyUI 加 --enable-cors-header \"*\" 重启"
+        : "";
+      assetNote(`识别没成功${where}（${message}）${cors}，素材没改动。`);
+    } finally {
+      state.assetBusy = false;
+      syncAssetVision();
     }
   }
 
@@ -1489,6 +1977,123 @@
     }
   }
 
+  // ---- 上传素材：本地选 / 拖 / 黏贴，原图直接入库，不过模型 ----
+
+  function uploadNote(text) {
+    el("uploadNote").textContent = text || "";
+  }
+
+  async function openUpload() {
+    if (!ZH.libSupported()) {
+      state.lib.note = "这个浏览器不支持选择文件夹（要 Chrome / Edge），上传没地方存。";
+      renderLibrary();
+      return;
+    }
+    // 刷新后已选过的库只剩「待授权」，借这次点击重新要一次，别一言不合又弹文件夹选择
+    if (state.lib.handle) {
+      const granted = await ZH.libPermission(state.lib.handle, true).catch(() => false);
+      if (!granted) state.lib.handle = null;
+    }
+    if (!state.lib.handle) await libPickFolder(); // 先有库再收图
+    if (!state.lib.handle) return;
+    el("uploadOverlay").hidden = false;
+    document.body.style.overflow = "hidden";
+    uploadNote("");
+  }
+
+  function closeUpload() {
+    el("uploadOverlay").hidden = true;
+    document.body.style.overflow = "";
+    uploadNote("");
+  }
+
+  /** 一批图挨个入库；ZH.libSave 要读 lastId 再写，并发会撞同一个 ZP 编号，所以串行。 */
+  async function uploadFiles(files) {
+    const list = Array.from(files || []);
+    if (!list.length) return;
+    if (state.uploadBusy) {
+      uploadNote("上一批还在入库，等它写完再放。");
+      return;
+    }
+    state.uploadBusy = true;
+    const saved = [];
+    const failed = [];
+    try {
+      for (const file of list) {
+        const label = file.name || "粘贴的图片";
+        if (!ZH.visionAccept().includes(file.type)) {
+          failed.push(`${label} 不是 PNG/JPG/WebP`);
+          continue;
+        }
+        if (file.size > ZH.visionMaxBytes()) {
+          failed.push(`${label} 超过 20MB`);
+          continue;
+        }
+        uploadNote(`正在入库 ${label}……`);
+        try {
+          const shot = await ZH.visionDownscale(file);
+          const record = await libSaveShot(
+            file,
+            {
+              name: label,
+              fileName: file.name || "image.png",
+              thumb: await ZH.visionThumb(shot.blob),
+              width: shot.width,
+              height: shot.height,
+            },
+            {},
+            { provider: { name: "" }, model: "" },
+          );
+          if (record.id) saved.push(record.id);
+          else failed.push(record.skipped || record.error);
+        } catch (error) {
+          failed.push(`${label}：${(error && error.message) || error}`);
+        }
+      }
+    } finally {
+      state.uploadBusy = false;
+    }
+    const done = saved.length ? `已入库 ${saved.length} 张（${saved.join("、")}）` : "";
+    uploadNote([done, failed.length ? `没入库：${failed.join("；")}` : ""].filter(Boolean).join("。"));
+  }
+
+  function bindUpload() {
+    const zone = el("uploadZone");
+    el("libUpload").onclick = openUpload;
+    el("uploadClose").onclick = closeUpload;
+    el("uploadPick").onclick = () => el("uploadFile").click();
+    el("uploadFile").onchange = (event) => {
+      const files = Array.from(event.target.files || []);
+      event.target.value = "";
+      uploadFiles(files);
+    };
+    el("uploadOverlay").onclick = (event) => {
+      if (event.target === el("uploadOverlay")) closeUpload();
+    };
+    zone.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      zone.classList.add("over");
+    });
+    zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+    zone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      zone.classList.remove("over");
+      uploadFiles(event.dataTransfer?.files);
+    });
+    document.addEventListener("paste", (event) => {
+      if (el("uploadOverlay").hidden) return;
+      const files = Array.from(event.clipboardData?.files || []);
+      if (!files.length) return;
+      event.preventDefault();
+      uploadFiles(files);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !el("uploadOverlay").hidden) closeUpload();
+    });
+  }
+
   function bindResizer() {
     const bar = el("resizer");
     let dragging = false;
@@ -1500,8 +2105,10 @@
     });
     window.addEventListener("mousemove", (event) => {
       if (!dragging) return;
+      // 上限跟着窗口走，给左栏留 480px；否则大屏上拖到 560 就再也不动了
+      const max = Math.max(320, window.innerWidth - 480);
       const width = Math.round(window.innerWidth - event.clientX - 26);
-      state.libWidth = Math.max(220, Math.min(560, width));
+      state.libWidth = Math.max(160, Math.min(max, width));
       document.documentElement.style.setProperty("--lib-w", `${state.libWidth}px`);
     });
     window.addEventListener("mouseup", () => {
@@ -1974,6 +2581,8 @@
         slotFavs: state.slotFavs,
         // shortcut: API Key 明文存在这里，和浏览器里其它站点数据同级；要更安全就改成每次手填
         ai: state.ai,
+        reverse: state.reverse,
+        assetBackend: state.assetBackend,
       }));
     } catch (error) { /* 隐私模式下忽略 */ }
   }
@@ -2027,7 +2636,47 @@
           .slice(0, FAV_LIMIT);
       }
     }
+    const savedReverse = saved?.reverse;
+    if (savedReverse && typeof savedReverse === "object") {
+      if (typeof savedReverse.url === "string" && savedReverse.url) state.reverse.url = savedReverse.url;
+      if (typeof savedReverse.workflow === "string") state.reverse.workflow = savedReverse.workflow;
+      if (typeof savedReverse.imageNode === "string") state.reverse.imageNode = savedReverse.imageNode;
+      if (typeof savedReverse.textNode === "string") state.reverse.textNode = savedReverse.textNode;
+      state.reverse.enabled = Boolean(savedReverse.enabled);
+      state.reverse.presetVersion = typeof savedReverse.presetVersion === "string" ? savedReverse.presetVersion : "";
+    }
+    // 版本字段是后加的：老存档里没有它。这种快照十成是旧版内置工作流，一次性迁到内置版，
+    // 旧工作流先备份到另一个 key——不静默吞掉人家的东西。
+    if (state.reverse.workflow && !("presetVersion" in (savedReverse || {}))) {
+      try {
+        localStorage.setItem("zh-prompt-web.reverse-backup", state.reverse.workflow);
+        state.reverseBackup = true;
+      } catch (error) { /* 隐私模式下忽略 */ }
+      state.reverse = {
+        url: state.reverse.url,
+        workflow: "",
+        imageNode: "",
+        textNode: "",
+        enabled: state.reverse.enabled,
+        presetVersion: "",
+      };
+      state.reverseMigrated = true;
+    }
+    // 头一次打开：把内置的反推工作流填好，ComfyUI 那条后端开箱可用
+    const preset = ZH.REVERSE_PRESET;
+    if (preset && preset.workflow && !state.reverse.workflow) {
+      state.reverse = {
+        url: state.reverse.url,
+        workflow: JSON.stringify(preset.workflow, null, 2),
+        imageNode: preset.imageNode || "",
+        textNode: preset.textNode || "",
+        enabled: state.reverseMigrated ? state.reverse.enabled : true,
+        presetVersion: preset.version || "",
+      };
+    }
+
     state.ai = { provider: "", entries: {}, useModel: false };
+    if (typeof saved?.assetBackend === "string") state.assetBackend = saved.assetBackend;
     const savedAi = saved?.ai;
     if (savedAi && typeof savedAi === "object") {
       if (typeof savedAi.provider === "string") state.ai.provider = savedAi.provider;
@@ -2038,6 +2687,24 @@
         if (!ZH.llmProviders().some((provider) => provider.id === id)) continue;
         state.ai.entries[id] = entry;
       }
+    }
+
+    // 搬迁结果得马上落盘，否则刷新一次又回到老快照
+    if (state.reverseMigrated) save();
+
+    // 页面本身就是 ComfyUI 服务的（打包好的 html 放进它的静态目录）：地址留空走同源，
+    // 相对路径不算跨域，CORS 这件事从根上不存在。用户显式填过地址就不动。
+    const hadUrl = Boolean(savedReverse && typeof savedReverse.url === "string" && savedReverse.url);
+    if (!hadUrl) {
+      fetch("/system_stats", { cache: "no-store" })
+        .then((response) => {
+          if (!response.ok) return;
+          state.reverse.url = "";
+          state.reverse.enabled = true;
+          save();
+          renderReverseModule();
+        })
+        .catch(() => { /* 不是同源，保持默认地址 */ });
     }
 
     el("preset").value = state.preset;
@@ -2104,6 +2771,7 @@
       if (file) startVision(file);
     };
     bindFileDrop();
+    bindUpload();
     el("settingsOverlay").onclick = (e) => {
       if (e.target === el("settingsOverlay")) closeSettings();
     };
@@ -2126,6 +2794,13 @@
       renderLibrary();
     });
     el("assetClose").onclick = closeAsset;
+    el("assetVision").onclick = assetVision;
+    el("assetBackend").onchange = (event) => {
+      state.assetBackend = event.target.value;
+      save();
+      renderAssetBackend();
+      syncAssetVision();
+    };
     el("assetOverlay").onclick = (event) => {
       if (event.target === el("assetOverlay")) closeAsset();
     };

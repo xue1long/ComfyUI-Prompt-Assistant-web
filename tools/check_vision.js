@@ -69,6 +69,16 @@ check("抠取器认寒暄", ZH.llmExtractJSON('嗯：{"a":3} 完').a === 3);
 check("抠取器不认废话", ZH.llmExtractJSON("没有 JSON") === null);
 check("拆解标签解析未被改坏", ZH.llmParseLabels('{"labels":["服装",null]}', 2).labels[1] === null);
 
+// 9. 画幅按真实像素校正：模型说反了也得改回来，别的格不动
+check("竖图被说成横幅要改回", ZH.visionFixAspect({ 画面基础: "横幅人像，数码相机拍摄" }, 880, 1184)["画面基础"] === "竖幅人像，数码相机拍摄");
+check("横图说成竖幅也要改", ZH.visionFixAspect({ 画面基础: "竖幅，室内写真" }, 1920, 1080)["画面基础"] === "横幅，室内写真");
+check("已经写对就不动", ZH.visionFixAspect({ 画面基础: "竖幅人像，胶片质感" }, 880, 1184)["画面基础"] === "竖幅人像，胶片质感");
+check("没有画面基础不硬塞", ZH.visionFixAspect({ 服装: "白衬衫" }, 880, 1184)["服装"] === "白衬衫" && !("画面基础" in ZH.visionFixAspect({ 服装: "白衬衫" }, 880, 1184)));
+check("宽高缺失就不猜", ZH.visionFixAspect({ 画面基础: "横幅人像" }, 0, 0)["画面基础"] === "横幅人像");
+check("只有画幅时保底", ZH.visionFixAspect({ 画面基础: "横幅" }, 880, 1184)["画面基础"] === "竖幅");
+// 提示词里已经不提画幅了，模型吐的是纯媒介：补在最前面，别粘成一个词
+check("没写画幅也补上", ZH.visionFixAspect({ 画面基础: "数码相机拍摄，室内床边私密氛围写真" }, 880, 1184)["画面基础"] === "竖幅，数码相机拍摄，室内床边私密氛围写真");
+
 for (const failure of failures) console.log(`✗ ${failure}`);
 console.log(`看图写词自检：${failures.length ? "有失败" : "全部通过 ✓"}`);
 process.exit(bad === 0 ? 0 : 1);

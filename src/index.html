@@ -125,6 +125,7 @@
   <aside class="panel library-col" id="libraryCol">
     <div class="lib-head">
       <h2>素材库</h2>
+      <button id="libUpload" class="ghost mini" title="上传本地图片：选文件、拖进来或 Ctrl+V 黏贴">上传</button>
       <button id="libPick" class="ghost mini">选文件夹</button>
     </div>
     <div id="libNote" class="note"></div>
@@ -139,6 +140,8 @@
   <div class="dialog asset-dialog" role="dialog" aria-modal="true" aria-label="素材详情">
     <div class="dialog-head">
       <h2 id="assetTitle">素材</h2>
+      <select id="assetBackend" class="mini-select" title="这条素材用哪个后端读图（设置里配好的才出现）"></select>
+      <button id="assetVision" class="ghost mini">读图写词</button>
       <button id="assetCopy" class="ghost mini">复制提示词</button>
       <button id="assetClose" class="ghost mini">关闭</button>
     </div>
@@ -146,6 +149,7 @@
       <div class="asset-preview"><img id="assetImg" alt=""></div>
       <div class="asset-info">
         <div id="assetMeta" class="note"></div>
+        <div id="assetNote" class="note"></div>
         <div class="asset-label">标签<span class="hint">（点 × 删除，输入后回车添加）</span></div>
         <div id="assetTags" class="tag-band"></div>
         <input id="assetTagInput" class="tag-input" placeholder="加一个标签…" autocomplete="off">
@@ -166,14 +170,31 @@
       <div id="settingsNav" class="nav-list"></div>
       <div id="settingsModule" class="module">
         <div id="modelsBody" class="models-body"></div>
+        <div id="reverseBody" class="models-body" hidden></div>
       </div>
     </div>
   </div>
 </div>
 
+<div id="uploadOverlay" class="overlay" hidden>
+  <div class="dialog upload-dialog" role="dialog" aria-modal="true" aria-label="上传素材">
+    <div class="dialog-head">
+      <h2>上传素材</h2>
+      <button id="uploadPick" class="ghost mini">选图片</button>
+      <button id="uploadClose" class="ghost mini">关闭</button>
+    </div>
+    <div id="uploadZone" class="upload-zone">
+      <p>把图片拖到这里，或按 Ctrl+V 黏贴，或点「选图片」。</p>
+      <p class="hint">PNG / JPG / WebP，单张 20MB 以内；原图直接入库，不转码。</p>
+      <div id="uploadNote" class="note"></div>
+    </div>
+    <input id="uploadFile" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+  </div>
+</div>
+
 <div id="dropOverlay" class="drop-overlay" hidden><span>松手，让模型写词</span></div>
 
-<script>globalThis.ZH = globalThis.ZH || {}; ZH.T = {{DATA}};</script>
+<script>globalThis.ZH = globalThis.ZH || {}; ZH.T = {{DATA}}; ZH.REVERSE_PRESET = {{REVERSE}};</script>
 <script>{{RNG}}</script>
 <script>{{COMPOSE}}</script>
 <script>{{RESOLVE}}</script>

@@ -54,6 +54,24 @@
     return { slots };
   };
 
+  /**
+   * 画面基础里的画幅按真实像素校正：模型把竖图说成横幅是常事，这个是事实不是判断。
+   * 其它格原样不动。
+   */
+  ZH.visionFixAspect = function (slots, width, height) {
+    if (!slots || !(width > 0) || !(height > 0)) return slots;
+    const text = slots["画面基础"];
+    if (typeof text !== "string" || !text.trim()) return slots;
+    const aspect = width >= height ? "横幅" : "竖幅";
+    const rest = text.trim().replace(/^(?:横幅|竖幅)[，,、\s]*/, "").trim();
+    if (!rest) {
+      slots["画面基础"] = aspect;
+      return slots;
+    }
+    slots["画面基础"] = /^(人像|肖像|半身|全身|特写)/.test(rest) ? `${aspect}${rest}` : `${aspect}，${rest}`;
+    return slots;
+  };
+
   function blobToDataURL(blob) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();

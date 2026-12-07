@@ -29,7 +29,8 @@ body {
 .controls label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .controls button { align-self: end; }
 
-main { display: grid; grid-template-columns: minmax(0, 1fr) 6px min(var(--lib-w, 300px), 46vw); gap: 0 8px; padding: 16px 22px 40px; align-items: start; }
+/* 上限跟 ui.js 的 bindResizer 一致：窗口变窄时把记住的宽度收回来，给左栏留 480px */
+main { display: grid; grid-template-columns: minmax(0, 1fr) 6px min(var(--lib-w, 300px), max(320px, calc(100vw - 480px))); gap: 0 8px; padding: 16px 22px 40px; align-items: start; }
 .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .resizer { align-self: stretch; cursor: col-resize; border-radius: 3px; background: transparent; }
 .resizer:hover, .resizer.dragging { background: var(--accent); opacity: .45; }
@@ -147,6 +148,8 @@ button.mini:disabled:hover { border-color: var(--line); }
 .nav-item.active { background: rgba(255, 255, 255, .06); border-color: var(--line); }
 .module { min-height: 0; overflow-y: auto; }
 .models-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+/* 作者样式里的 display:flex 会盖掉 [hidden] 的 display:none，这里补一刀 */
+.models-body[hidden] { display: none; }
 .card { border: 1px solid var(--line); border-radius: 8px; }
 .card-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
 .card-name { font-size: 13px; }
@@ -161,6 +164,17 @@ button.mini:disabled:hover { border-color: var(--line); }
 .dot.on { background: #4caf50; }
 .key-row { display: flex; gap: 6px; align-items: center; }
 .key-row input { flex: 1; }
+/* 反推图词：工作流 JSON 动辄几十 KB，等宽小字更好核对 */
+.reverse-workflow { width: 100%; font: 11px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+.reverse-ids { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* 上传素材：一个落区，拖 / 贴 / 选都走它 */
+.dialog.upload-dialog { width: min(520px, 92vw); }
+.upload-zone { margin: 12px; padding: 26px 16px; border: 2px dashed var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; }
+.upload-zone.over { border-color: var(--accent); background: rgba(110, 168, 254, .08); }
+.upload-zone p { margin: 0; font-size: 13px; }
+.upload-zone .hint { font-size: 11px; color: var(--muted); }
+.upload-zone .note { font-size: 12px; }
 
 /* 拖拽落点提示：只负责好看，不参与命中（pointer-events: none） */.drop-overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .55); border: 2px dashed var(--accent); pointer-events: none; }
 .drop-overlay[hidden] { display: none; }
@@ -188,6 +202,7 @@ button.mini:disabled:hover { border-color: var(--line); }
 .asset-tags { display: flex; flex-wrap: wrap; gap: 3px; }
 .asset-tags span { font-size: 9px; padding: 0 4px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .asset-dialog { width: min(880px, 94vw); }
+.mini-select { font-size: 12px; padding: 3px 6px; border-radius: 6px; background: #232833; border: 1px solid var(--line); color: var(--text); max-width: 190px; }
 .asset-body { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 12px; padding: 12px; overflow: hidden; min-height: 0; }
 .asset-preview { background: #000; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; min-height: 0; }
 .asset-preview img { max-width: 100%; max-height: 70vh; object-fit: contain; display: block; }

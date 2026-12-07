@@ -73,6 +73,73 @@ check("重复句只留一条", dup.slots["服装"] === "同一句", dup.slots["�
 const total = Object.values(merged.slots).join("，").split("，").length + merged.unmatched.length;
 check("句子守恒", total === clauses.length, `${total} vs ${clauses.length}`);
 
+// 9. 反推图词后端（ComfyUI）：地址、API 格式工作流、两个节点 id
+const apiGraph = {
+  "3": { class_type: "LoadImage", inputs: { image: "a.png" } },
+  "9": { class_type: "SaveText", inputs: { text: ["1", 0] } },
+};
+const okCfg = ZH.comfyReverseCheck({
+  url: " http://127.0.0.1:8188/ ",
+  workflow: JSON.stringify(apiGraph),
+  imageNode: "3",
+  textNode: "9",
+});
+check("反推配置通过", !okCfg.error, okCfg.error);
+check("反推地址去尾斜杠", okCfg.url === "http://127.0.0.1:8188", okCfg.url);
+check("连通地址拼得上", ZH.comfyStatsUrl("http://127.0.0.1:8188/") === "http://127.0.0.1:8188/system_stats");
+// 地址留空 = 同源：页面由 ComfyUI 自己服务时走相对路径，浏览器不认为跨域
+const sameOrigin = ZH.comfyReverseCheck({ url: "", workflow: JSON.stringify(apiGraph), imageNode: "3", textNode: "9" });
+check("空地址=同源可用", !sameOrigin.error, sameOrigin.error);
+check("同源地址拼成相对路径", ZH.comfyStatsUrl("") === "/system_stats", ZH.comfyStatsUrl(""));
+check("同源上传地址", ZH.comfyUploadUrl("") === "/upload/image", ZH.comfyUploadUrl(""));
+check("空工作流报错", Boolean(ZH.comfyReverseCheck({ url: "http://x", workflow: "  ", imageNode: "1", textNode: "2" }).error));
+check("坏 JSON 报错", Boolean(ZH.comfyReverseCheck({ url: "http://x", workflow: "{oops", imageNode: "1", textNode: "2" }).error));
+check("UI 格式被认出来", ZH.comfyReverseCheck({ url: "http://x", workflow: JSON.stringify({ nodes: [] }), imageNode: "1", textNode: "2" }).error.includes("API 格式"));
+check("缺节点 id 报错", Boolean(ZH.comfyReverseCheck({ url: "http://x", workflow: JSON.stringify(apiGraph), imageNode: "", textNode: "9" }).error));
+check("节点 id 对不上报错", ZH.comfyReverseCheck({ url: "http://x", workflow: JSON.stringify(apiGraph), imageNode: "3", textNode: "10" }).error.includes("10"));
+
+// 10. ComfyUI 分支：地址拼接、图片节点字段、输出取文本
+check("上传地址拼得上", ZH.comfyUploadUrl("http://127.0.0.1:8188/") === "http://127.0.0.1:8188/upload/image");
+check("提交地址拼得上", ZH.comfyPromptUrl("http://x/") === "http://x/prompt");
+check("history 地址拼得上", ZH.comfyHistoryUrl("http://x/", "p1") === "http://x/history/p1");
+check("标准 LoadImage 认 image 字段", ZH.comfyImageField({ inputs: { image: "a.png", upload: "image" } }) === "image");
+check("别的节点退到第一个字符串", ZH.comfyImageField({ inputs: { upload: "image", strength: 1 } }) === "upload");
+check("没有字符串输入就空", ZH.comfyImageField({ inputs: { strength: 1 } }) === "");
+check("没 inputs 不炸", ZH.comfyImageField({}) === "");
+check("取 text 数组", ZH.comfyOutputText({ "9": { text: ["{\"画面基础\":\"x\"}"] } }, "9") === "{\"画面基础\":\"x\"}");
+check("跳过空字符串", ZH.comfyOutputText({ "9": { text: ["", "有内容"] } }, "9") === "有内容");
+check("嵌套对象也能掏", ZH.comfyOutputText({ "9": { result: [{ value: "深一层" }] } }, "9") === "深一层");
+check("节点没输出就空", ZH.comfyOutputText({ "9": {} }, "9") === "");
+check("节点不存在就空", ZH.comfyOutputText({}, "9") === "");
+check("null 输出不炸", ZH.comfyOutputText(null, "9") === "");
+
+// 11. 内置反推工作流：文件本身要能通过配置校验，图片/文本节点都得在里面
+const preset = JSON.parse(fs.readFileSync(path.join(root, "data", "reverse_preset.json"), "utf8"));
+const presetCfg = ZH.comfyReverseCheck({
+  url: "http://127.0.0.1:8188",
+  workflow: JSON.stringify(preset.workflow),
+  imageNode: preset.imageNode,
+  textNode: preset.textNode,
+});
+check("内置工作流通过校验", !presetCfg.error, presetCfg.error);
+check("内置工作流有名字", typeof preset.name === "string" && preset.name.length > 0);
+check("图片节点是 LoadImage", presetCfg.graph && presetCfg.graph[preset.imageNode].class_type === "LoadImage", presetCfg.graph && presetCfg.graph[preset.imageNode] && presetCfg.graph[preset.imageNode].class_type);
+check("图片节点能填文件名", ZH.comfyImageField(presetCfg.graph[preset.imageNode]) === "image");
+check("提示词要求输出 10 键 JSON", presetCfg.graph["75"].inputs["✏️ 自定义提示词"].includes("JSON"));
+
+// 12. 版本钉住：指纹无视格式化、认得出改动，内置版带 version
+const g1 = { "3": { class_type: "LoadImage", inputs: { image: "a.png", keep: true } } };
+const g2 = { "3": { inputs: { keep: true, image: "a.png" }, class_type: "LoadImage" } };
+const g3 = { "3": { class_type: "LoadImage", inputs: { image: "b.png", keep: true } } };
+check("指纹无视键顺序", ZH.comfyHash(g1) === ZH.comfyHash(g2), `${ZH.comfyHash(g1)} vs ${ZH.comfyHash(g2)}`);
+check("指纹是 8 位十六进制", /^[0-9a-f]{8}$/.test(ZH.comfyHash(g1)), ZH.comfyHash(g1));
+check("改了值指纹就变", ZH.comfyHash(g1) !== ZH.comfyHash(g3));
+check("字符串也能算指纹", ZH.comfyHash("abc") === ZH.comfyHash("abc") && ZH.comfyHash("abc") !== ZH.comfyHash("abd"));
+check("同版认出内置", ZH.comfyIsBuiltin(g1, JSON.parse(JSON.stringify(g1))) === true);
+check("改过就不算内置", ZH.comfyIsBuiltin(g3, g1) === false);
+check("缺一边不算内置", ZH.comfyIsBuiltin(g1, null) === false && ZH.comfyIsBuiltin(null, g1) === false);
+check("内置版带版本号", typeof preset.version === "string" && preset.version.length > 0, String(preset.version));
+
 for (const failure of failures) console.log(`✗ ${failure}`);
 console.log(`模型接入自检：${providers.length} 家厂商 · ${failures.length ? "有失败" : "全部通过 ✓"}`);
 process.exit(bad === 0 ? 0 : 1);

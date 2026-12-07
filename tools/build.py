@@ -19,10 +19,18 @@ def main():
     tables = json.loads((ROOT / "data" / "plugin_tables.json").read_text(encoding="utf-8"))
     # JSON 放进 <script> 里要防 "</script>" 提前闭合
     data = json.dumps(tables, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    # 内置反推工作流（由 tools/workflow_to_api.js 从 ComfyUI 的 UI 工作流转出来）
+    preset_path = ROOT / "data" / "reverse_preset.json"
+    preset = json.dumps(
+        json.loads(preset_path.read_text(encoding="utf-8")),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).replace("</", "<\\/")
 
     parts = {
         "{{CSS}}": read(SRC / "app.css"),
         "{{DATA}}": data,
+        "{{REVERSE}}": preset,
         "{{RNG}}": read(SRC / "rng.js"),
         "{{COMPOSE}}": read(SRC / "compose.js"),
         "{{RESOLVE}}": read(SRC / "resolve.js"),

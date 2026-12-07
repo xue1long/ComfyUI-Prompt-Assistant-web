@@ -58,9 +58,10 @@ check("标题取第一段非空槽位", meta.title === "竖幅人像，中画幅
 check("空槽位不算标题", !meta.title.includes("服装"));
 check("origin 记文件名", meta.origin.name === "图.png" && meta.origin.file === "图.png");
 check("没有嵌套的 slots 混进元数据", !("slots" in meta));
-
 const noSlots = ZH.libMetadata({ id: "ZP-0002" });
 check("没槽位也有标题", noSlots.title === "未命名素材", noSlots.title);
+// 上传素材走的就是这条空槽位路径：prompt.md 写空字符串，不能写进一坨分隔符
+check("空槽位写出空提示词", ZH.libPromptText({}) === "", JSON.stringify(ZH.libPromptText({})));
 
 // 4. prompt.md 文本：按槽位顺序拼，空的不留空档
 const text = ZH.libPromptText({ 摄影: "85mm 特写", 画面基础: "竖幅人像", 服装: "" });
@@ -92,6 +93,87 @@ check("计数条数", counts.length === 3, JSON.stringify(counts));
 check("写真出现两次", counts[0][0] === "写真" && counts[0][1] === 2, JSON.stringify(counts[0]));
 check("缺 tags 不炸", ZH.libTagCounts([{ id: "ZP-0009", metadata: {} }]).length === 0);
 
-for (const failure of failures) console.log(`✗ ${failure}`);
-console.log(`素材库自检：${failures.length ? "有失败" : "全部通过 ✓"}`);
-process.exit(bad === 0 ? 0 : 1);
+// 7. 写回素材：旧提示词备份、标题重算、模型记成读图那家（内存假目录，只测纯逻辑）
+function fakeDir() {
+  const children = new Map();
+  return {
+    async getDirectoryHandle(name) {
+      if (!children.has(name)) children.set(name, fakeDir());
+      return children.get(name);
+    },
+    async getFileHandle(name, opts) {
+      if (!children.has(name)) {
+        if (!opts || !opts.create) throw new Error(`missing ${name}`);
+        children.set(name, {
+          async getFile() {
+            return { text: async () => children.get(name).data };
+          },
+          async createWritable() {
+            return {
+              async write(data) {
+                children.get(name).data = typeof data === "string" ? data : String(data);
+              },
+              async close() {},
+            };
+          },
+        });
+      }
+      return children.get(name);
+    },
+  };
+}
+
+(async () => {
+  const fakeRoot = fakeDir();
+  const items = await fakeRoot.getDirectoryHandle("items");
+  const seed = async (itemName, files) => {
+    const item = await items.getDirectoryHandle(itemName);
+    for (const [name, text] of Object.entries(files)) {
+      const handle = await item.getFileHandle(name, { create: true });
+      const writable = await handle.createWritable();
+      await writable.write(text);
+      await writable.close();
+    }
+    return item;
+  };
+  const readOf = async (item, name) => (await (await item.getFileHandle(name)).getFile()).text();
+  const has = async (item, name) => {
+    try {
+      await item.getFileHandle(name);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  };
+
+  const filled = await seed("ZP-0002", {
+    "metadata.json": JSON.stringify(ZH.libMetadata({ id: "ZP-0002", ext: "png", slots: {} })),
+    "prompt.md": "旧提示词，会被覆盖",
+  });
+  const ai = { provider: { name: "Google" }, model: "gemini-3.1-flash-image" };
+  const updated = await ZH.libSetPrompt(fakeRoot, "ZP-0002", { 画面基础: "竖幅人像，中画幅胶片质感", 服装: "碎花吊带连衣裙" }, ai);
+  check("标题跟着重算", updated.title === "竖幅人像，中画幅胶片质感", updated.title);
+  check("记下读图模型", updated.model === "gemini-3.1-flash-image" && updated.provider === "Google", `${updated.provider}/${updated.model}`);
+  check("旧提示词留了备份", (await readOf(filled, "prompt.prev.md")) === "旧提示词，会被覆盖");
+  check("prompt.md 按槽位顺序重写", (await readOf(filled, "prompt.md")) === "竖幅人像，中画幅胶片质感。碎花吊带连衣裙", await readOf(filled, "prompt.md"));
+  check("slots.json 留结构化一份", JSON.parse(await readOf(filled, "slots.json")).服装 === "碎花吊带连衣裙");
+  const onDisk = JSON.parse(await readOf(filled, "metadata.json"));
+  check("metadata.json 真的落盘了", onDisk.title === updated.title && onDisk.model === "gemini-3.1-flash-image", onDisk.title);
+
+  const blank = await seed("ZP-0003", {
+    "metadata.json": JSON.stringify(ZH.libMetadata({ id: "ZP-0003" })),
+    "prompt.md": "",
+  });
+  await ZH.libSetPrompt(fakeRoot, "ZP-0003", { 场景: "高亮庭院绿镜背景" }, ai);
+  check("空提示词不留空备份", !(await has(blank, "prompt.prev.md")));
+  check("没提示词的素材也能写", (await readOf(blank, "prompt.md")) === "高亮庭院绿镜背景", await readOf(blank, "prompt.md"));
+})().then(report, (error) => {
+  check("写回素材的用例跑不起来", false, error && error.stack);
+  report();
+});
+
+function report() {
+  for (const failure of failures) console.log(`✗ ${failure}`);
+  console.log(`素材库自检：${failures.length ? "有失败" : "全部通过 ✓"}`);
+  process.exit(bad === 0 ? 0 : 1);
+}

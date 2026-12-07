@@ -1,0 +1,98 @@
+{
+  "note": "图片不进仓库（隐私 + 体积），这里只记路径、尺寸与 SHA-256；横图由原图裁出，recipe 可复原",
+  "seed": 12345,
+  "items": [
+    {
+      "category": "正面人像/室内近景",
+      "index": 5,
+      "file": "169cm_46kg🇰🇷韩人_4_崔呈媛Kyuriya_来自小红书网页版.jpg",
+      "path": "D:\\hp\\下载\\新建文件夹\\169cm_46kg🇰🇷韩人_4_崔呈媛Kyuriya_来自小红书网页版.jpg",
+      "width": 1080,
+      "height": 1620,
+      "bytes": 213961,
+      "sha256": "d125ab97dd16496f164f74fe576ec8635db59cffee0a8d287355ac1dc33046cb"
+    },
+    {
+      "category": "侧身坐姿/户外",
+      "index": 2,
+      "file": "169cm_46kg🇰🇷韩人_1_崔呈媛Kyuriya_来自小红书网页版.jpg",
+      "path": "D:\\hp\\下载\\新建文件夹\\169cm_46kg🇰🇷韩人_1_崔呈媛Kyuriya_来自小红书网页版.jpg",
+      "width": 1080,
+      "height": 1620,
+      "bytes": 392179,
+      "sha256": "6ce465e59021d8e949a56bbf71af271ca66a5a7fe382a0fe7f692122366d824e"
+    },
+    {
+      "category": "室内卧躺/柔光",
+      "index": 33,
+      "file": "🎀𝓚𝓲𝓽𝓽𝔂 𝓚𝓲𝓽𝓽𝔂_☆__1_slncivviln_来自小红书网页版.jpg",
+      "path": "D:\\hp\\下载\\新建文件夹\\🎀𝓚𝓲𝓽𝓽𝔂 𝓚𝓲𝓽𝓽𝔂_☆__1_slncivviln_来自小红书网页版.jpg",
+      "width": 1080,
+      "height": 1433,
+      "bytes": 547810,
+      "sha256": "ba2dac035e27054a9fbb192e90317854d64ac773c22321c4f171ed3544dffdbb"
+    },
+    {
+      "category": "室内窗光/大半身",
+      "index": 22,
+      "file": "姿势越怪 出片越快_2_只求荣华富贵_来自小红书网页版.jpg",
+      "path": "D:\\hp\\下载\\新建文件夹\\姿势越怪 出片越快_2_只求荣华富贵_来自小红书网页版.jpg",
+      "width": 1080,
+      "height": 1920,
+      "bytes": 375564,
+      "sha256": "04b5b57ac449e785a93e6e6d4bc7b2b0ceae086b248887628a38e460ba70e9d9"
+    },
+    {
+      "category": "户外/全身",
+      "index": 17,
+      "file": "又是一年冬日街头⛄✌︎︎• ◡•𝕪𝕖𝕖₊⁺._3_Hey陈雅舒_来自小红书网页版.jpg",
+      "path": "D:\\hp\\下载\\新建文件夹\\又是一年冬日街头⛄✌︎︎• ◡•𝕪𝕖𝕖₊⁺._3_Hey陈雅舒_来自小红书网页版.jpg",
+      "width": 1080,
+      "height": 1440,
+      "bytes": 436339,
+      "sha256": "eaf6b093b59e70708c8e399502718d11684359a2f260e666280ef649c776aca6"
+    },
+    {
+      "category": "户外街拍/全身",
+      "index": 29,
+      "file": "达成将名字篆刻在GTA6片尾获得赛博永生_1_甘明饴_来自小红书网页版.jpg",
+      "path": "D:\\hp\\下载\\新建文件夹\\达成将名字篆刻在GTA6片尾获得赛博永生_1_甘明饴_来自小红书网页版.jpg",
+      "width": 1080,
+      "height": 1630,
+      "bytes": 461478,
+      "sha256": "3823b82e7d2a6c985f7e30687ae2cd3789a29e920d8509488372bebe0c890a00"
+    },
+    {
+      "category": "背光/窗口过曝",
+      "index": 4,
+      "file": "169cm_46kg🇰🇷韩人_3_崔呈媛Kyuriya_来自小红书网页版.jpg",
+      "path": "D:\\hp\\下载\\新建文件夹\\169cm_46kg🇰🇷韩人_3_崔呈媛Kyuriya_来自小红书网页版.jpg",
+      "width": 1080,
+      "height": 1620,
+      "bytes": 207492,
+      "sha256": "c36e09c91dc9a2f1fe32bbb0fe15159eb3e42e58ac45bc9027d6ba61f3b53e33"
+    },
+    {
+      "category": "低光/室内暖灯",
+      "index": 13,
+      "file": "˗ˏˋ ♡ ˎˊ˗_2_Zapei_来自小红书网页版.jpg",
+      "path": "D:\\hp\\下载\\新建文件夹\\˗ˏˋ ♡ ˎˊ˗_2_Zapei_来自小红书网页版.jpg",
+      "width": 1080,
+      "height": 1449,
+      "bytes": 222232,
+      "sha256": "7c15559c309b87469beaa4d1ebe72559538e4ae95532e269b75cdb100af46a1c"
+    },
+    {
+      "category": "横图/画幅分支",
+      "index": 22,
+      "file": "landscape_band.jpg",
+      "path": "C:\\Users\\hp\\AppData\\Local\\Temp\\reverse-eval\\landscape_band.jpg",
+      "width": 1080,
+      "height": 720,
+      "bytes": 173647,
+      "sha256": "5a67b853492ee8633d2e3dcf2df411117a7c333935e70f37c46adcdfe63f3a7b",
+      "derived_from": "姿势越怪 出片越快_2_只求荣华富贵_来自小红书网页版.jpg",
+      "recipe": "crop(0,600,1080,1320)"
+    }
+  ]
+}

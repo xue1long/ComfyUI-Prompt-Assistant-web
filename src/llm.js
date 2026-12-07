@@ -139,4 +139,95 @@
     });
     return { slots, unmatched, stats: { model: clauses.length, none: unmatched.length } };
   };
+
+  /**
+   * ComfyUI 这一侧：反推图词的另一条后端。这里只管拼地址、校验配置；
+   * 上传图、提交 /prompt、轮询 /history 都在 ui.js（要处理 CORS 和界面状态）。
+   */
+  ZH.comfyStatsUrl = (base) => joinURL(base, "/system_stats");
+  ZH.comfyUploadUrl = (base) => joinURL(base, "/upload/image");
+  ZH.comfyPromptUrl = (base) => joinURL(base, "/prompt");
+  ZH.comfyHistoryUrl = (base, id) => joinURL(base, `/history/${id}`);
+
+  /** 上传后的文件名该填进图片节点的哪个字段：标准 LoadImage 叫 image，别的节点退到第一个字符串输入。 */
+  ZH.comfyImageField = function (node) {
+    const inputs = (node && node.inputs) || {};
+    if (typeof inputs.image === "string") return "image";
+    const key = Object.keys(inputs).find((name) => typeof inputs[name] === "string");
+    return key || "";
+  };
+
+  /** 从 /history 的输出里掏出那段文本：不同输出节点形状不一（text:[...]、string、嵌套对象），取第一个非空字符串。 */
+  ZH.comfyOutputText = function (outputs, nodeId) {
+    const walk = (value) => {
+      if (typeof value === "string") return value.trim() ? value : "";
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          const hit = walk(item);
+          if (hit) return hit;
+        }
+        return "";
+      }
+      if (value && typeof value === "object") {
+        for (const item of Object.values(value)) {
+          const hit = walk(item);
+          if (hit) return hit;
+        }
+      }
+      return "";
+    };
+    return walk(outputs && outputs[nodeId]);
+  };
+
+  /** 稳定序列化：键排序、去空白，只为算指纹——格式化差异不该算改动。 */
+  function canonical(value) {
+    if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+    if (value && typeof value === "object") {
+      const keys = Object.keys(value).sort();
+      return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+    }
+    return JSON.stringify(value === undefined ? null : value);
+  }
+
+  /** 短指纹：FNV-1a 32 位 → 8 位十六进制。给工作流用，方便和 /history 里提交的原文对照。 */
+  ZH.comfyHash = function (value) {
+    const text = typeof value === "string" ? value : canonical(value);
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return hash.toString(16).padStart(8, "0");
+  };
+
+  /** 当前存档的工作流是不是内置那版；格式化差异不算偏离。 */
+  ZH.comfyIsBuiltin = function (workflow, builtin) {
+    if (!workflow || !builtin) return false;
+    return ZH.comfyHash(workflow) === ZH.comfyHash(builtin);
+  };
+
+  /** 校验一份反推后端配置。对了返回 { url, graph, imageNode, textNode }，错了返回 { error }。 */
+  ZH.comfyReverseCheck = function (cfg) {
+    // 地址留空 = 同源：页面本身就是 ComfyUI 服务的（打包好的 html 放进它的静态目录），
+    // 直接打相对路径 /upload/image、/prompt、/history，浏览器不认为跨域，CORS 问题从根上没了
+    const url = String((cfg && cfg.url) || "").trim().replace(/\/+$/, "");
+    const raw = String((cfg && cfg.workflow) || "").trim();
+    if (!raw) return { error: "把从 ComfyUI 导出的 API 格式工作流粘进来" };
+    let graph;
+    try {
+      graph = JSON.parse(raw);
+    } catch (error) {
+      return { error: `工作流不是合法 JSON：${(error && error.message) || error}` };
+    }
+    if (!graph || typeof graph !== "object" || Array.isArray(graph)) return { error: "工作流 JSON 得是一个对象" };
+    if (Array.isArray(graph.nodes)) {
+      return { error: "这份是 UI 格式（带 nodes 数组），导出时要选「API 格式」" };
+    }
+    const imageNode = String((cfg && cfg.imageNode) || "").trim();
+    const textNode = String((cfg && cfg.textNode) || "").trim();
+    if (!imageNode || !textNode) return { error: "图片输入节点 id 和文本输出节点 id 都要填" };
+    if (!graph[imageNode]) return { error: `工作流里没有节点 ${imageNode}` };
+    if (!graph[textNode]) return { error: `工作流里没有节点 ${textNode}` };
+    return { url, graph, imageNode, textNode };
+  };
 })(typeof globalThis !== "undefined" ? globalThis : this);

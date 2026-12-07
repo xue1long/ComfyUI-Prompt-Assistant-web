@@ -8,6 +8,7 @@
  *        thumb.webp                 缩略图，可重建
  *        metadata.json              结构化字段（权威）
  *        prompt.md                  模型写出的那 10 段
+ *        prompt.prev.md             被覆盖之前那一版（有旧内容才写）
  *        slots.json                 10 个槽位（结构化留一份）
  *
  * shortcut: 浏览器没有 rename，写不成「暂存目录再原子改名」；改成 metadata.json
@@ -237,6 +238,47 @@
     } catch (error) {
       return "";
     }
+  };
+
+  /** 读素材的图给模型看：原图没了就退到 thumb.webp，并说明用的是哪张。 */
+  ZH.libReadImage = async function (root, id, fileName) {
+    const items = await dir(root, "items");
+    const target = await dir(items, id);
+    const pick = async (name) => {
+      if (!name) return null;
+      try {
+        return await (await target.getFileHandle(name)).getFile();
+      } catch (error) {
+        return null;
+      }
+    };
+    const original = await pick(fileName);
+    if (original) return { file: original, fromThumb: false };
+    const thumb = await pick("thumb.webp");
+    return thumb ? { file: thumb, fromThumb: true } : null;
+  };
+
+  /**
+   * 把读图结果写回一条已有素材：旧提示词先另存 prompt.prev.md，metadata.json 最后写。
+   * 标题跟着重算（卡片上「未命名素材」会变成第一段），模型记成这次读图的那家。
+   */
+  ZH.libSetPrompt = async function (root, id, slots, ai) {
+    const items = await dir(root, "items");
+    const target = await dir(items, id);
+    const metadata = await readJSON(target, "metadata.json");
+    if (!metadata) throw new Error(`素材 ${id} 的 metadata.json 读不出来`);
+
+    const old = await ZH.libReadPrompt(root, id);
+    if (old.trim()) await writeFile(target, "prompt.prev.md", old);
+
+    await writeFile(target, "prompt.md", ZH.libPromptText(slots));
+    await writeJSON(target, "slots.json", slots);
+    metadata.title = ZH.libTitle(slots);
+    metadata.provider = (ai && ai.provider && ai.provider.name) || "";
+    metadata.model = (ai && ai.model) || "";
+    metadata.updatedAt = new Date().toISOString();
+    await writeJSON(target, "metadata.json", metadata);
+    return metadata;
   };
 
   /** 筛选：查词命中标题/标签，多个标签之间是 OR（层内 OR，和 Media-library 一致）。 */
