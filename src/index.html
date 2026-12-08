@@ -12,7 +12,7 @@
     <h1>Z-Image 中文提示词生成器</h1>
     <button id="settings" class="ghost" title="配置模型提供商，拆解时可以用模型代替规则">⚙ 设置</button>
   </div>
-  <p class="sub">VividMuse 插件的网页复刻版 · 同预设同种子，输出与插件逐字一致 · 核心字段 + 采样参数 + 变体工作台</p>
+  <p class="sub">VividMuse 插件的网页复刻版 · 同预设同种子，输出与插件逐字一致 · 核心字段 + 变体工作台</p>
 </header>
 
 <main>
@@ -51,59 +51,26 @@
 
   <section class="panel output">
     <div class="row">
-      <label class="grow">中文提示词<textarea id="prompt" rows="12" readonly></textarea></label>
-      <div class="side">
-        <div class="size" id="size"></div>
-        <button id="copy" class="ghost">复制</button>
-        <button id="download" class="ghost">下载 .txt</button>
-        <hr>
-        <label class="inline"><input id="batchOn" type="checkbox"> 同人物多位置多动作</label>
-        <label class="inline">条数<input id="batchCount" type="text" value="5" size="4"></label>
-        <button id="batch" class="ghost">批量生成</button>
-        <div id="batchOut" class="batch"></div>
-        <hr>
-        <button id="vsComfy" class="ghost" title="调用本机 ComfyUI 跑同一个节点做对照">对照本机 ComfyUI</button>
-        <div id="vsComfyOut" class="note"></div>
-      </div>
+      <label class="grow">中文提示词
+        <div class="prompt-wrap">
+          <textarea id="prompt" rows="12" readonly></textarea>
+          <button id="copy" class="ghost">复制</button>
+        </div>
+      </label>
     </div>
     <div class="slots-panel">
       <div class="slots-head">
         <span class="slots-title">结构化槽位</span>
+        <span id="slotsNote" class="note"></span>
         <label>拼接位置<select id="join"></select></label>
         <button id="dismantleToggle" class="ghost mini" title="把一整条提示词分回下面 10 个槽位">拆解提示词</button>
       </div>
       <div id="slots" class="slots"></div>
       <div id="slotFavs" class="fav-panel" hidden></div>
-      <div id="dismantlePanel" class="fav-panel" hidden>
-        <div class="fav-head">
-          <span>提示词拆解 · 整条粘进来，分回 10 个槽位</span>
-          <label class="inline"><input id="dismantleUseModel" type="checkbox"> 用模型拆</label>
-          <button id="dismantleRun" class="ghost mini">拆解</button>
-          <button id="dismantleFill" class="ghost mini" disabled>填入槽位</button>
-          <button id="dismantleUndo" class="ghost mini" disabled>↩ 撤回</button>
-          <button id="dismantleClose" class="ghost mini">收起</button>
-        </div>
-        <textarea id="dismantleText" rows="5" placeholder="把整条中文提示词粘在这里，点「拆解」……"></textarea>
-        <div id="dismantleNote" class="note"></div>
-        <div id="dismantleOut" class="variant-list"></div>
-      </div>
     </div>
   </section>
 
   <section class="panel workbench">
-    <div class="block">
-      <h2>采样参数</h2>
-      <div class="param-grid">
-        <label class="wide">模型<input id="paramModel" list="modelList" autocomplete="off"><datalist id="modelList"></datalist></label>
-        <label>steps<input id="paramSteps" type="number" min="1" max="200" step="1"></label>
-        <label>cfg<input id="paramCfg" type="number" min="0" max="30" step="0.1"></label>
-        <label>采样器<select id="paramSampler"></select></label>
-        <label>调度器<select id="paramScheduler"></select></label>
-        <label>seed<input id="paramSeed" type="number" step="1"></label>
-        <label>宽<input id="paramWidth" type="number" min="64" step="8"></label>
-        <label>高<input id="paramHeight" type="number" min="64" step="8"></label>
-      </div>
-    </div>
     <div class="block">
       <h2>变体</h2>
       <div class="variant-form">
@@ -112,7 +79,7 @@
         <label>标签<input id="varTags" type="text" placeholder="写真集A, 坐姿"></label>
         <div class="ops">
           <button id="saveVariant" class="ghost">存为变体</button>
-          <button id="importVariant" class="ghost" title="读一个变体 JSON，恢复字段与采样参数">导入 JSON</button>
+          <button id="importVariant" class="ghost" title="读一个变体 JSON，恢复字段">导入 JSON</button>
           <input id="varFile" type="file" accept=".json,application/json" hidden>
         </div>
       </div>
@@ -144,7 +111,10 @@
       <h2 id="assetTitle">素材</h2>
       <select id="assetBackend" class="mini-select" title="这条素材用哪个后端读图（设置里配好的才出现）"></select>
       <button id="assetVision" class="ghost mini">读图写词</button>
+      <button id="assetRecheck" class="ghost mini" title="让模型对照原图复核现有提示词，结果追加到报告第 6 节">复核</button>
+      <button id="assetDismantle" class="ghost mini" title="把这条素材的提示词拆进工作台的 10 个结构化槽位">拆解到槽位</button>
       <button id="assetCopy" class="ghost mini">复制提示词</button>
+      <button id="assetCopyReport" class="ghost mini">复制报告</button>
       <button id="assetClose" class="ghost mini">关闭</button>
     </div>
     <div class="asset-body">
@@ -157,7 +127,28 @@
         <input id="assetTagInput" class="tag-input" placeholder="加一个标签…" autocomplete="off">
         <div class="asset-label">提示词</div>
         <textarea id="assetPrompt" rows="12" readonly></textarea>
+        <div class="asset-label">画面拆解<span class="hint">（读图写词产出的五节报告）</span></div>
+        <textarea id="assetReport" rows="12" readonly></textarea>
       </div>
+    </div>
+  </div>
+</div>
+
+<div id="dismantleOverlay" class="overlay" hidden>
+  <div class="dialog dismantle-dialog" role="dialog" aria-modal="true" aria-label="提示词拆解">
+    <div class="dialog-head">
+      <h2>提示词拆解</h2>
+      <label class="inline" title="这管的是下面这个粘贴框；素材详情的「拆解到槽位」默认就走模型"><input id="dismantleUseModel" type="checkbox"> 用模型拆</label>
+      <button id="dismantleRun" class="ghost mini">拆解</button>
+      <button id="dismantleRedo" class="ghost mini" hidden title="照素材现在的提示词重新让模型拆一遍">重新拆解</button>
+      <button id="dismantleFill" class="ghost mini" disabled>填入槽位</button>
+      <button id="dismantleUndo" class="ghost mini" disabled>↩ 撤回</button>
+      <button id="dismantleClose" class="ghost mini">关闭</button>
+    </div>
+    <div class="dismantle-body">
+      <textarea id="dismantleText" rows="5" placeholder="把整条中文提示词粘在这里，点「拆解」……"></textarea>
+      <div id="dismantleNote" class="note"></div>
+      <div id="dismantleOut" class="variant-list"></div>
     </div>
   </div>
 </div>

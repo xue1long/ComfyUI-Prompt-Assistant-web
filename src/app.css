@@ -89,15 +89,12 @@ button.ghost {
 button.ghost:hover { border-color: var(--accent); }
 .row { display: flex; gap: 12px; align-items: stretch; }
 .row > .grow { flex: 1; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
-.side { width: 190px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: var(--muted); }
-.side hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+/* 复制按钮叠在提示词框右下角：底部留出按钮高度，免得盖住最后一行 */
+.prompt-wrap { position: relative; display: flex; }
+.prompt-wrap textarea { padding-bottom: 40px; }
+.prompt-wrap button { position: absolute; right: 8px; bottom: 8px; }
 label.inline { display: flex; align-items: center; gap: 6px; }
-.size { font-variant-numeric: tabular-nums; }
 .note { font-size: 11px; color: var(--muted); white-space: pre-wrap; word-break: break-all; }
-.batch { max-height: 220px; overflow: auto; }
-.batch .item { border-top: 1px solid var(--line); padding: 6px 0; }
-.batch .item b { color: var(--accent); }
-.batch pre { margin: 4px 0 0; white-space: pre-wrap; font: 12px/1.6 inherit; color: var(--text); }
 
 .slots-panel { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
 .slots-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
@@ -115,10 +112,6 @@ button.mini:disabled:hover { border-color: var(--line); }
 
 .workbench { padding: 12px; display: flex; flex-direction: column; gap: 14px; }
 .workbench h2 { margin: 0 0 8px; font-size: 13px; color: var(--accent); font-weight: 600; }
-.param-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.param-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
-.param-grid label.wide { grid-column: 1 / -1; }
-.param-grid input, .param-grid select { width: 100%; }
 .variant-form { display: flex; flex-direction: column; gap: 6px; }
 .variant-form label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
 .variant-form .ops { display: flex; gap: 6px; }
@@ -150,6 +143,9 @@ button.mini:disabled:hover { border-color: var(--line); }
 .nav-item.active { background: rgba(255, 255, 255, .06); border-color: var(--line); }
 .module { min-height: 0; overflow-y: auto; }
 .models-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.dismantle-dialog { width: min(760px, 92vw); }
+.dismantle-body { padding: 12px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.dismantle-body textarea { font-size: 12px; resize: vertical; }
 /* 作者样式里的 display:flex 会盖掉 [hidden] 的 display:none，这里补一刀 */
 .models-body[hidden] { display: none; }
 .card { border: 1px solid var(--line); border-radius: 8px; }

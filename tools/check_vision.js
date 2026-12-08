@@ -79,6 +79,53 @@ check("只有画幅时保底", ZH.visionFixAspect({ 画面基础: "横幅" }, 88
 // 提示词里已经不提画幅了，模型吐的是纯媒介：补在最前面，别粘成一个词
 check("没写画幅也补上", ZH.visionFixAspect({ 画面基础: "数码相机拍摄，室内床边私密氛围写真" }, 880, 1184)["画面基础"] === "竖幅，数码相机拍摄，室内床边私密氛围写真");
 
+// 10. 报告路线（素材详情「读图写词」）：五节报告 + 正向词，一次调用换回
+const rp = ZH.reportPrompt(880, 1184);
+check("报告提示词含全部五节标题", ZH.reportSections().every((h) => rp.includes(h)));
+check("报告提示词要求 JSON 的 report/prompt 两键", rp.includes('"report"') && rp.includes('"prompt"'));
+check("报告提示词带真实像素", rp.includes("880×1184"));
+check("没有宽高时不硬塞像素", !ZH.reportPrompt(0, 0).includes("×"));
+check("报告提示词禁止编造", rp.includes("禁止臆造"));
+check("报告提示词带负面词库", rp.includes("水印文字") && rp.includes("媒介错误"));
+
+const goodReport = ZH.reportSections().map((h) => `${h}\n- 内容`).join("\n\n");
+const rOk = ZH.reportParse(JSON.stringify({ report: goodReport, prompt: "真人摄影，竖幅 3:4，近景" }));
+check("报告解析出两样", rOk.report === goodReport && rOk.prompt === "真人摄影，竖幅 3:4，近景", JSON.stringify(rOk).slice(0, 120));
+check("五节齐全时 missing 为空", Array.isArray(rOk.missing) && rOk.missing.length === 0);
+
+const rFenced = ZH.reportParse("```json\n" + JSON.stringify({ report: goodReport, prompt: "p" }) + "\n```");
+check("报告解析容忍代码块", rFenced.prompt === "p");
+
+const rChatty = ZH.reportParse('好的：' + JSON.stringify({ report: goodReport, prompt: "p" }) + " 完");
+check("报告解析容忍寒暄", rChatty.prompt === "p");
+
+const rNoPrompt = ZH.reportParse(JSON.stringify({ report: goodReport, prompt: "" }));
+check("缺正向词算失败", Boolean(rNoPrompt.error), JSON.stringify(rNoPrompt).slice(0, 80));
+
+const rNoReport = ZH.reportParse(JSON.stringify({ report: "", prompt: "p" }));
+check("缺报告正文算失败", Boolean(rNoReport.error), JSON.stringify(rNoReport).slice(0, 80));
+
+const rMissing = ZH.reportParse(JSON.stringify({ report: "## 1. 基础判定\n- 内容", prompt: "p" }));
+check("缺节不致命，但要报出来", !rMissing.error && rMissing.missing.length === 4, JSON.stringify(rMissing.missing || []));
+
+check("报告解析拒绝数组", Boolean(ZH.reportParse('["x"]').error));
+check("报告解析拒绝非 JSON", Boolean(ZH.reportParse("这张图很好看").error));
+
+// 11. 二次校验：拿现有正向词回炉对照原图
+const rc = ZH.recheckPrompt("真人摄影，竖幅 3:4，远景");
+check("复核提示词带上原提示词", rc.includes("真人摄影，竖幅 3:4，远景"));
+check("复核提示词要求 JSON 的 recheck 键", rc.includes('"recheck"'));
+check("复核提示词列四个差异类型", ["写错", "漏写", "过多", "判断偏差"].every((w) => rc.includes(w)));
+check("复核提示词含重点核对项", rc.includes("左右侧别") && rc.includes("数量") && rc.includes("层次"));
+check("复核提示词允许无差异", rc.includes("未发现差异"));
+
+const rcOk = ZH.recheckParse('{"recheck":"| 项目 | 原图实际 | 上一版表述 | 差异 |"}');
+check("复核解析出表格", rcOk.recheck.includes("差异"), JSON.stringify(rcOk).slice(0, 80));
+check("复核解析容忍代码块", ZH.recheckParse('```json\n{"recheck":"x"}\n```').recheck === "x");
+check("复核空结果算失败", Boolean(ZH.recheckParse('{"recheck":""}').error));
+check("复核非 JSON 算失败", Boolean(ZH.recheckParse("看起来没问题").error));
+check("复核拒绝数组", Boolean(ZH.recheckParse('["x"]').error));
+
 for (const failure of failures) console.log(`✗ ${failure}`);
 console.log(`看图写词自检：${failures.length ? "有失败" : "全部通过 ✓"}`);
 process.exit(bad === 0 ? 0 : 1);

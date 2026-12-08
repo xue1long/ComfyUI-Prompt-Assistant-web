@@ -1,5 +1,5 @@
 /**
- * 网页版 UI：核心字段视图 + 采样参数 + 变体工作台。
+ * 网页版 UI：核心字段视图 + 变体工作台。
  *
  * 两档视图：
  *   默认 —— 只铺核心字段，其余折叠进「高级」（默认收起）；
@@ -53,7 +53,7 @@
   const THEME_EXCLUDED = new Set(["画面比例", "写真大类", "写真主题", ...MODULE_FIELD_GROUPS["人物"]]);
   const STANDARD_RANDOM_FIELDS = ALL_FIELDS.filter((name) => !THEME_EXCLUDED.has(name));
 
-  // 采样参数：模型可以手输，下拉只是给几个常见 checkpoint 提个醒。
+  // 采样参数没有界面了：变体 JSON 里的 params 固定用这套默认值（tools/run_variants.py 读它出图）。
   const DEFAULT_PARAMS = {
     model: "Z-image_🔥NSFW🔥_v2_fp8.safetensors",
     steps: 8,
@@ -64,18 +64,6 @@
     width: 0,
     height: 0,
   };
-  const SAMPLER_OPTIONS = [
-    "euler", "euler_ancestral", "heun", "dpmpp_2s", "dpmpp_2m", "dpmpp_sde",
-    "dpmpp_2s_ancestral", "dpmpp_2m_sde", "dpmpp_3m_sde", "lms", "ddim", "uni_pc", "random_normal",
-  ];
-  const SCHEDULER_OPTIONS = [
-    "normal", "karras", "exponential", "sgm_uniform", "simple", "ddim_uniform", "beta", "linear_quadratic", "kl_optimal",
-  ];
-  const MODEL_OPTIONS = [
-    "Z-image_🔥NSFW🔥_v2_fp8.safetensors",
-    "Z-image_🔥NSFW🔥_v2_fp16.safetensors",
-    "z-image-turbo_fp8.safetensors",
-  ];
 
   const state = {
     preset: "",
@@ -96,6 +84,13 @@
     dismantleUndo: null,
     dismantleMsg: "",
     dismantleBusy: false,
+    // 填入后槽位标题旁那一句结果/撤回提示（浮层关掉后它得留在页面上）
+    slotsNote: "",
+    // 这次拆解是从哪发起："" = 工作台粘贴框，否则是素材 id。弹窗靠它判断结果是不是当前这条的
+    dismantleFrom: "",
+    // 拆解时用的原文与引擎：存档里要记，素材改过之后靠原文比对判断这份是不是旧的
+    dismantleSource: "",
+    dismantleEngine: "",
     visionBusy: false,
     uploadBusy: false,
     assetBusy: false,
@@ -277,10 +272,10 @@
     el("advancedCount").textContent = `（${count} 项）`;
   }
 
-  function buildPrompt(useOverrides = true) {
+  function buildPrompt() {
     const resolved = ZH.resolve(state.preset, state.scope, state.seed, { ...state.requested });
     const { parts, template } = ZH.composeParts(resolved, state.density);
-    const structured = ZH.assemble(parts, template, useOverrides ? state.slotOverrides : null);
+    const structured = ZH.assemble(parts, template, state.slotOverrides);
     const prompt = ZH.joinPrompt(state.free, structured, state.join);
     const size = ZH.aspectSize(resolved, state.preset);
     return { prompt, size, parts, resolved };
@@ -290,9 +285,7 @@
     const rerender = !options || options.slots !== false;
     const { prompt, size, parts } = buildPrompt();
     el("prompt").value = prompt;
-    el("size").textContent = `推荐尺寸 ${size[0]} × ${size[1]}`;
     syncSize(size);
-    syncParams();
     if (rerender) renderSlots(parts);
     save();
     syncVision();
@@ -568,24 +561,13 @@
     return { row, body };
   }
 
-  function renderDismantle() {
-    const panel = el("dismantlePanel");
-    if (!panel) return;
-    panel.hidden = !state.dismantleOpen;
-    el("dismantleFill").disabled = !state.dismantleResult;
-    el("dismantleUndo").disabled = !state.dismantleUndo;
-    el("dismantleRun").disabled = state.dismantleBusy;
-    el("dismantleUseModel").checked = Boolean(state.ai.useModel);
-    el("dismantleNote").textContent = state.dismantleMsg || "";
-
-    const out = el("dismantleOut");
-    out.innerHTML = "";
-    const result = state.dismantleResult;
+  /** 逐格预览 + 未归类下拉。工作台面板和素材详情共用这一份，只是容器不同。 */
+  function renderDismantleList(container, result, onAssigned) {
+    container.innerHTML = "";
     if (!result) return;
-
     for (const key of ZH.DISMANTLE_SLOT_ORDER) {
       if (!result.slots[key]) continue;
-      out.appendChild(previewCard(key, result.slots[key]).row);
+      container.appendChild(previewCard(key, result.slots[key]).row);
     }
     if (!result.unmatched.length) return;
 
@@ -602,8 +584,7 @@
         result.slots[pick.value] = result.slots[pick.value]
           ? `${result.slots[pick.value]}，${clause}`
           : clause;
-        state.dismantleMsg = `「${clause}」指给了「${pick.value}」，确认后点「填入槽位」。`;
-        renderDismantle();
+        onAssigned(clause, pick.value);
       };
       const line = document.createElement("div");
       line.className = "unmatched-line";
@@ -613,85 +594,130 @@
       line.appendChild(pick);
       card.body.appendChild(line);
     }
-    out.appendChild(card.row);
+    container.appendChild(card.row);
+  }
+
+  function renderDismantle() {
+    const overlay = el("dismantleOverlay");
+    if (!overlay) return;
+    overlay.hidden = !state.dismantleOpen;
+    el("dismantleFill").disabled = !state.dismantleResult;
+    el("dismantleUndo").disabled = !state.dismantleUndo;
+    el("dismantleRun").disabled = state.dismantleBusy;
+    el("dismantleRedo").hidden = !(state.dismantleResult && state.dismantleFrom);
+    el("dismantleUseModel").checked = Boolean(state.ai.useModel);
+    el("dismantleNote").textContent = state.dismantleMsg || "";
+    el("slotsNote").textContent = state.slotsNote || "";
+    renderDismantleList(el("dismantleOut"), state.dismantleResult, onDismantleAssigned);
+  }
+
+  function onDismantleAssigned(clause, slot) {
+    state.dismantleMsg = `「${clause}」指给了「${slot}」，确认后点「填入槽位」。`;
+    renderDismantle();
+    void saveDismantle();
+  }
+
+  function openDismantle() {
+    state.dismantleOpen = true;
+    renderDismantle();
+  }
+
+  function closeDismantle() {
+    state.dismantleOpen = false;
+    renderDismantle();
   }
 
   function toggleDismantle() {
-    state.dismantleOpen = !state.dismantleOpen;
-    renderDismantle();
-    revealDismantle();
+    if (state.dismantleOpen) closeDismantle();
+    else openDismantle();
   }
 
-  function runRuleDismantle(text, prefix) {
-    const result = ZH.dismantle(text);
-    state.dismantleResult = result;
-    const filled = Object.keys(result.slots).length;
-    const s = result.stats;
-    const detail = filled
-      ? `拆出 ${filled} 格，未归类 ${result.unmatched.length} 句（反模板 ${s.reverse} / 词库 ${s.value} / 字段名 ${s.field} / 关键词 ${s.keyword}）。确认后点「填入槽位」。`
-      : `一句都没认出来，${result.unmatched.length} 句全在未归类里。`;
-    state.dismantleMsg = prefix ? `${prefix}${detail}` : detail;
-    renderDismantle();
-  }
-
-  /** 勾了「用模型拆」就走模型；任何一步失败都退回规则版，绝不让拆解什么都不出。 */
-  async function runDismantle() {
-    if (state.dismantleBusy) return;
-    const text = el("dismantleText").value;
-    if (!text.trim()) {
-      state.dismantleMsg = "先粘一段提示词进来。";
-      renderDismantle();
-      return;
-    }
-    if (!state.ai.useModel) {
-      runRuleDismantle(text);
-      return;
-    }
+  /**
+   * 两个入口共用：跑拆解、落结果、写一句说明。
+   * engine="model" 强制先问模型（素材详情那个按钮的默认值），不传则跟随「用模型拆」勾选框；
+   * 任何一步失败都退回规则，绝不让拆解什么都不出。
+   */
+  async function dismantleInto(text, from, engine) {
+    if (state.dismantleBusy) return null;
+    const useModel = engine === "model" || Boolean(state.ai.useModel);
     const ai = currentAi();
-    if (!aiReady()) {
-      runRuleDismantle(text, "模型还没配好（设置里要 Base URL + API Key + 模型），已按规则拆。");
-      return;
-    }
-
-    state.dismantleBusy = true;
-    state.dismantleMsg = `正在用 ${ai.provider.name} / ${ai.model} 拆……`;
+    state.dismantleFrom = from;
+    state.dismantleBusy = useModel;
+    if (useModel) state.dismantleMsg = `正在用 ${ai.provider.name} / ${ai.model} 拆……`;
     renderDismantle();
     try {
-      const clauses = ZH.splitClauses(text);
-      const response = await fetch(ZH.llmChatUrl(ai.baseURL), {
-        method: "POST",
-        headers: { ...ZH.llmAuthHeaders(ai.apiKey), "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: ai.model,
-          temperature: 0,
-          messages: [{ role: "user", content: ZH.llmClassifierPrompt(clauses) }],
-        }),
-      });
-      if (!response.ok) throw await httpError(response, "拆解");
-      const data = await response.json();
-      const parsed = ZH.llmParseLabels(data?.choices?.[0]?.message?.content, clauses.length);
-      if (parsed.error) throw new Error(parsed.error);
-      const result = ZH.llmMerge(clauses, parsed.labels);
+      let result;
+      let note = "";
+      let engine = "rule";
+      if (!useModel) {
+        result = ZH.dismantle(text);
+      } else if (!aiReady()) {
+        result = ZH.dismantle(text);
+        note = "模型还没配好（设置里要 Base URL + API Key + 模型），已按规则拆。";
+      } else {
+        try {
+          const clauses = ZH.splitClauses(text);
+          const response = await fetch(ZH.llmChatUrl(ai.baseURL), {
+            method: "POST",
+            headers: { ...ZH.llmAuthHeaders(ai.apiKey), "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: ai.model,
+              temperature: 0,
+              messages: [{ role: "user", content: ZH.llmClassifierPrompt(clauses) }],
+            }),
+          });
+          if (!response.ok) throw await httpError(response, "拆解");
+          const data = await response.json();
+          const parsed = ZH.llmParseLabels(data?.choices?.[0]?.message?.content, clauses.length);
+          if (parsed.error) throw new Error(parsed.error);
+          result = ZH.llmMerge(clauses, parsed.labels);
+          engine = "model";
+        } catch (error) {
+          result = ZH.dismantle(text);
+          note = `模型没成功（${(error && error.message) || "请求失败"}），已按规则拆。`;
+        }
+      }
+      state.dismantleSource = text;
+      state.dismantleEngine = engine;
       state.dismantleResult = result;
-      state.dismantleMsg = `模型拆出 ${Object.keys(result.slots).length} 格，未归类 ${result.unmatched.length} 句。确认后点「填入槽位」。`;
-    } catch (error) {
-      const reason = (error && error.message) || "请求失败";
-      state.dismantleResult = ZH.dismantle(text);
-      state.dismantleMsg = `模型没成功（${reason}），已按规则拆。`;
+      state.dismantleMsg = ZH.dismantleSummary(result, note);
+      await saveDismantle();
+      return result;
     } finally {
       state.dismantleBusy = false;
       renderDismantle();
     }
   }
 
+  async function runDismantle() {
+    const text = el("dismantleText").value;
+    if (!text.trim()) {
+      state.dismantleMsg = "先粘一段提示词进来。";
+      renderDismantle();
+      return;
+    }
+    await dismantleInto(text, "");
+  }
+
+  /**
+   * 填入：拆出的格子覆盖槽位文字，其余保持；一次可撤回。
+   * 填完收起浮层，滚回槽位，并在槽位标题旁留一句结果与撤回入口。
+   */
   function fillDismantle() {
     const result = state.dismantleResult;
     if (!result) return;
+    const source = state.dismantleFrom
+      ? state.lib.assets.find((item) => item.id === state.dismantleFrom)
+      : null;
+    const title = source ? (source.metadata && source.metadata.title) || source.id : "";
+    const count = Object.keys(result.slots).length;
     state.dismantleUndo = { ...state.slotOverrides };
     for (const key of Object.keys(result.slots)) state.slotOverrides[key] = result.slots[key];
-    state.dismantleMsg = `已填入 ${Object.keys(result.slots).length} 格；反悔点「↩ 撤回」。`;
+    state.dismantleOpen = false;
+    state.slotsNote = `已${source ? `从素材「${title}」` : ""}填入 ${count} 格 · 打开「拆解提示词」可 ↩ 撤回`;
     update();
     renderDismantle();
+    el("slots").scrollIntoView({ block: "start" });
   }
 
   function undoDismantle() {
@@ -699,8 +725,70 @@
     state.slotOverrides = { ...state.dismantleUndo };
     state.dismantleUndo = null;
     state.dismantleMsg = "已撤回本次拆解，槽位回到拆解前。";
+    state.slotsNote = "已撤回本次拆解，槽位回到拆解前。";
     update();
     renderDismantle();
+  }
+
+  /** 拆解存档：只存从素材进来的那份；粘一段文字没有身份，不落盘。 */
+  async function saveDismantle() {
+    if (!state.dismantleFrom || !state.dismantleResult || !state.lib.handle) return;
+    try {
+      await ZH.libSetDismantle(state.lib.handle, state.dismantleFrom, {
+        created_at: new Date().toISOString(),
+        engine: state.dismantleEngine,
+        source: state.dismantleSource,
+        result: state.dismantleResult,
+      });
+    } catch (error) {
+      state.dismantleMsg = `${state.dismantleMsg}（存档没写成：${error.message}）`;
+      renderDismantle();
+    }
+  }
+
+  /**
+   * 有存档就先显示存档，不调模型。素材提示词后来改过只提示一句，不偷偷重拆。
+   * 返回 true 表示显示的是存档。
+   */
+  async function showSavedDismantle(id, text) {
+    if (!state.lib.handle) return false;
+    let saved = null;
+    try {
+      saved = await ZH.libReadDismantle(state.lib.handle, id);
+    } catch (error) {
+      saved = null;
+    }
+    if (!saved || !saved.result) return false;
+    state.dismantleFrom = id;
+    state.dismantleSource = saved.source || "";
+    state.dismantleEngine = saved.engine || "";
+    state.dismantleResult = saved.result;
+    const when = String(saved.created_at || "").slice(0, 16).replace("T", " ");
+    const stale = Boolean(saved.source && text && saved.source.trim() !== text.trim());
+    state.dismantleMsg = `这是上次拆的（${when || "时间未记"}，${saved.engine === "model" ? "模型" : "规则"}）` +
+      (stale ? "；素材提示词后来改过，这份是旧的。" : "") + "要重拆点「重新拆解」。";
+    renderDismantle();
+    return true;
+  }
+
+  /** 「重新拆解」：读素材现在的提示词强制走一次模型，而不是用粘贴框里那串。 */
+  async function redoAssetDismantle() {
+    const id = state.dismantleFrom;
+    if (!id) return;
+    let text = "";
+    try {
+      text = await ZH.libReadPrompt(state.lib.handle, id);
+    } catch (error) {
+      text = "";
+    }
+    if (!text.trim()) text = state.dismantleSource;
+    if (!text.trim()) {
+      state.dismantleMsg = "读不到这条素材的提示词，没法重拆。";
+      renderDismantle();
+      return;
+    }
+    el("dismantleText").value = text;
+    await dismantleInto(text, id, "model");
   }
 
   /** 模型接入：设置浮层。key 明文存本浏览器，面板上写明。 */
@@ -1390,17 +1478,10 @@
       : "先在「设置」里配好模型（要选支持图像输入的模型）";
   }
 
-  /** 拆解/识别的结果和状态都写在拆解面板里，它可能在视口外，得滚过去。 */
-  function revealDismantle() {
-    const panel = el("dismantlePanel");
-    if (panel && !panel.hidden) panel.scrollIntoView({ block: "nearest" });
-  }
-
+  /** 拆解结果是浮层里的，浮层一开就是可见，不用再滚。 */
   function visionReject(message) {
-    state.dismantleOpen = true;
     state.dismantleMsg = message;
-    renderDismantle();
-    revealDismantle();
+    openDismantle();
   }
 
   function startVision(file) {
@@ -1452,15 +1533,79 @@
     return parsed.slots;
   }
 
+  /**
+   * 素材详情的读图：一次调用换回五节报告 + 正向词。
+   * 与 askVisionSlots 分开——工作台要 10 格填槽位，素材详情要可归档的报告。
+   */
+  async function askVisionReport(shot, ai, width, height) {
+    const dataURL = await ZH.visionBlobToDataURL(shot.blob);
+    const response = await fetch(ZH.llmChatUrl(ai.baseURL), {
+      method: "POST",
+      headers: { ...ZH.llmAuthHeaders(ai.apiKey), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: ai.model,
+        temperature: 0,
+        messages: [{
+          role: "user",
+          content: [
+            { type: "text", text: ZH.reportPrompt(width, height) },
+            { type: "image_url", image_url: { url: dataURL } },
+          ],
+        }],
+      }),
+    });
+    if (!response.ok) throw await httpError(response, "识别");
+    const data = await response.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (!content) {
+      throw new Error(`模型没返回内容（返回体：${JSON.stringify(data).slice(0, 200)}）`);
+    }
+    const parsed = ZH.reportParse(content);
+    if (parsed.error) throw new Error(parsed.error);
+    return parsed;
+  }
+
+  /**
+   * 二次校验：同一张图 + 刚写出的正向词，让模型自己对照。
+   * 结论仍然是模型自己说的，不是客观比对——只降概率，不保证。
+   */
+  async function askVisionRecheck(shot, ai, prompt) {
+    const dataURL = await ZH.visionBlobToDataURL(shot.blob);
+    const response = await fetch(ZH.llmChatUrl(ai.baseURL), {
+      method: "POST",
+      headers: { ...ZH.llmAuthHeaders(ai.apiKey), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: ai.model,
+        temperature: 0,
+        messages: [{
+          role: "user",
+          content: [
+            { type: "text", text: ZH.recheckPrompt(prompt) },
+            { type: "image_url", image_url: { url: dataURL } },
+          ],
+        }],
+      }),
+    });
+    if (!response.ok) throw await httpError(response, "复核");
+    const data = await response.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (!content) {
+      throw new Error(`模型没返回内容（返回体：${JSON.stringify(data).slice(0, 200)}）`);
+    }
+    const parsed = ZH.recheckParse(content);
+    if (parsed.error) throw new Error(parsed.error);
+    return parsed;
+  }
+
   async function runVision(file) {
     const ai = currentAi();
     state.visionBusy = true;
     state.dismantleOpen = true;
     state.dismantleResult = null;
+    state.dismantleFrom = "";
     state.dismantleMsg = `正在让 ${ai.provider.name} / ${ai.model} 看图……`;
     syncVision();
-    renderDismantle();
-    revealDismantle();
+    openDismantle();
     try {
       const shot = await ZH.visionDownscale(file);
       const slots = await askVisionSlots(shot, ai);
@@ -1705,17 +1850,67 @@
     renderAssetBackend();
     assetNote(assetBackendHint());
     syncAssetVision();
+    syncAssetRecheck();
+    el("assetPrompt").value = "";
+    syncAssetDismantle();
     try {
       el("assetPrompt").value = await ZH.libReadPrompt(state.lib.handle, id);
     } catch (error) {
       el("assetPrompt").value = "";
     }
+    syncAssetDismantle();
+    await loadAssetReport(id);
+  }
+
+  /** 报告框：没有报告就留空并说明一句，别让人以为是加载失败。 */
+  async function loadAssetReport(id) {
+    const box = el("assetReport");
+    if (!box) return;
+    let text = "";
+    try {
+      text = await ZH.libReadReport(state.lib.handle, id);
+    } catch (error) {
+      text = "";
+    }
+    box.value = text || "";
+    box.placeholder = text ? "" : "这条素材还没有画面拆解报告。点「读图写词」让模型看着图生成。";
   }
 
   function closeAsset() {
     el("assetOverlay").hidden = true;
     document.body.style.overflow = "";
     state.lib.active = null;
+  }
+
+  // ---- 素材详情里的「拆解到槽位」：默认走模型，然后关掉详情换成拆解浮层 ----
+
+  /** 素材没有提示词就置灰，别让人点了才知道没东西可拆。 */
+  function syncAssetDismantle() {
+    const button = el("assetDismantle");
+    if (!button) return;
+    const has = Boolean(el("assetPrompt").value.trim());
+    button.disabled = state.dismantleBusy || !has;
+    button.textContent = state.dismantleBusy ? "拆解中…" : "拆解到槽位";
+    button.title = !has
+      ? "这条素材还没有提示词"
+      : "默认用模型拆（设置里那家提供商），没配好或失败退回规则；结果在拆解浮层里预览";
+  }
+
+  async function assetDismantleRun() {
+    const asset = state.lib.active;
+    if (!asset) return;
+    const text = el("assetPrompt").value;
+    if (!text.trim()) {
+      assetNote("这条素材还没有提示词，没东西可拆。");
+      return;
+    }
+    closeAsset();
+    // 粘贴框空着才顺手放进去；里面有你自己打的字就一个字也不动
+    if (!el("dismantleText").value.trim()) el("dismantleText").value = text;
+    state.dismantleMsg = "正在读上次的拆解…";
+    openDismantle();
+    if (await showSavedDismantle(asset.id, text)) return;
+    await dismantleInto(text, asset.id, "model");
   }
 
   function renderAssetDetail() {
@@ -1806,21 +2001,39 @@
     const button = el("assetVision");
     if (!button) return;
     const active = assetBackend();
-    const ready = active === "comfyui" ? comfyReady() : aiReady(active);
-    button.disabled = state.assetBusy;
+    // 报告路线只走 LLM：ComfyUI 后台产出的是 10 键 JSON，跟五节报告接不上。
+    const comfy = active === "comfyui";
+    const ready = !comfy && aiReady(active);
+    button.disabled = state.assetBusy || comfy;
     button.textContent = state.assetBusy ? "识别中…" : "读图写词";
-    button.title = !ready
-      ? (active === "comfyui"
-        ? "先在「设置 → 反推图词」里配好并启用 ComfyUI"
-        : "先在「设置」里配好这家提供商（要选支持图像输入的模型）")
-      : (active === "comfyui"
-        ? "跑本机 ComfyUI 的工作流，把 10 格提示词写回这条素材（旧提示词另存 prompt.prev.md）"
-        : "让模型看这张图，把提示词写回这条素材（旧提示词另存 prompt.prev.md）");
+    button.title = comfy
+      ? "这条入口出的是五节拆解报告，ComfyUI 后台只产 10 格 JSON，接不了。要用本机工作流出词请用工作台的「看图写词」"
+      : !ready
+        ? "先在「设置」里配好这家提供商（要选支持图像输入的模型）"
+        : "让模型看这张图，写回五节拆解报告与正向提示词（旧提示词另存 prompt.prev.md）";
+  }
+
+  function syncAssetRecheck() {
+    const button = el("assetRecheck");
+    if (!button) return;
+    const active = assetBackend();
+    const comfy = active === "comfyui";
+    const ready = !comfy && aiReady(active);
+    button.disabled = state.assetBusy || comfy || !ready;
+    button.textContent = "复核";
+    button.title = comfy
+      ? "复核要看图，走 LLM；ComfyUI 后台接不了"
+      : !ready
+        ? "先在「设置」里配好这家提供商（要选支持图像输入的模型）"
+        : "让模型对照原图复核现有提示词，结果追加到报告第 6 节「二次校验」";
   }
 
   /**
    * ComfyUI 后端：上传图 → 把文件名填进图片节点 → 提交 → 轮询 /history → 取文本。
    * 只认「同样的 10 键 JSON」，吐标签串反推节点的就该去改工作流。
+   *
+   * shortcut: 素材详情改走五节报告后，这条路径暂时没有调用方（工作台看图写词只走 LLM）。
+   * 留着是为了以后给 ComfyUI 加第二个文本输出节点时能直接接回来；确认不做就删掉。
    */
   async function runComfyReverse(file) {
     const cfg = ZH.comfyReverseCheck(state.reverse);
@@ -1867,37 +2080,38 @@
     const asset = state.lib.active;
     if (!asset || state.assetBusy) return;
     const backend = assetBackend();
-    if (backend === "comfyui" && !comfyReady()) {
-      assetNote("ComfyUI 还没配好。先在「设置 → 反推图词」里填地址、工作流和两个节点 id 并勾上启用。");
+    if (backend === "comfyui") {
+      assetNote("这条入口出的是五节拆解报告，ComfyUI 后台只产 10 格 JSON，接不了。要用本机工作流出词，请到工作台点「看图写词」。");
       return;
     }
-    if (backend !== "comfyui" && !aiReady(backend)) {
+    if (!aiReady(backend)) {
       assetNote("这家提供商还没配好。先在「设置」里填 API Key 并选一个支持图像输入的模型。");
       return;
     }
-    const ai = backend === "comfyui" ? null : currentAi(backend);
-    const origin = (asset.metadata && asset.metadata.origin && asset.metadata.origin.file) || "";
+    const ai = currentAi(backend);
+    const meta = asset.metadata || {};
+    const origin = (meta.origin && meta.origin.file) || "";
     state.assetBusy = true;
     syncAssetVision();
-    assetNote(`正在让 ${ai ? `${ai.provider.name} / ${ai.model}` : "本机 ComfyUI"} 看图……`);
+    assetNote(`正在让 ${ai.provider.name} / ${ai.model} 看图……`);
     try {
       const picked = await ZH.libReadImage(state.lib.handle, asset.id, origin);
       if (!picked) throw new Error("这条素材的原图和缩略图都读不出来");
-      const slots = ai
-        ? await askVisionSlots(await ZH.visionDownscale(picked.file), ai)
-        : await runComfyReverse(picked.file);
-      // 画幅是事实：按素材的真实宽高校正，模型说反了也按对的上
-      ZH.visionFixAspect(slots, asset.metadata && asset.metadata.width, asset.metadata && asset.metadata.height);
-      // ComfyUI 没有模型名，provider 记成它自己，卡片上就不会假装是某家 LLM
-      await ZH.libSetPrompt(state.lib.handle, asset.id, slots, ai || { provider: { name: "ComfyUI" }, model: "" });
+      const shot = await ZH.visionDownscale(picked.file);
+      // 宽高传进提示词，画幅由事实决定，不指望模型自己判对
+      const parsed = await askVisionReport(shot, ai, meta.width, meta.height);
+      await ZH.libSetReport(state.lib.handle, asset.id, parsed.report, parsed.prompt, ai);
 
       await libRefresh();
-      const written = `已写回 ${Object.keys(slots).length} 格提示词${picked.fromThumb ? "（原图读不到，用的是缩略图）" : ""}`;
+      const tail = picked.fromThumb ? "（原图读不到，用的是缩略图）" : "";
+      const lack = parsed.missing.length ? `，缺节：${parsed.missing.join("、")}` : "";
+      const written = `已写回报告与正向词${lack}${tail}`;
       const fresh = state.lib.assets.find((item) => item.id === asset.id);
       if (fresh && state.lib.active && state.lib.active.id === asset.id) {
         state.lib.active = fresh;
         renderAssetDetail();
         el("assetPrompt").value = await ZH.libReadPrompt(state.lib.handle, asset.id);
+        await loadAssetReport(asset.id);
         assetNote(written);
       } else {
         // 人把浮层关了，结果照样落地，写到素材库那行
@@ -1906,14 +2120,61 @@
       }
     } catch (error) {
       const message = (error && error.message) || "请求失败";
-      const where = ai ? "" : `（ComfyUI ${state.reverse.url || "同源"}）`;
       const cors = /Failed to fetch|NetworkError|Load failed/i.test(message)
-        ? "：连不上这个地址，多半是浏览器 CORS 拦截——把地址改成 http://127.0.0.1:8124（中继）并保存，或给 ComfyUI 加 --enable-cors-header \"*\" 重启"
+        ? "：连不上这个地址，多半是浏览器 CORS 拦截——把地址改成 http://127.0.0.1:8124（中继）并保存"
         : "";
-      assetNote(`识别没成功${where}（${message}）${cors}，素材没改动。`);
+      assetNote(`识别没成功（${message}）${cors}，素材没改动。`);
     } finally {
       state.assetBusy = false;
       syncAssetVision();
+      syncAssetRecheck();
+    }
+  }
+
+  /** 复核：拿现有正向词回炉，对照原图找差异，结果追加到报告第 6 节。 */
+  async function assetRecheck() {
+    const asset = state.lib.active;
+    if (!asset || state.assetBusy) return;
+    const backend = assetBackend();
+    if (backend === "comfyui") {
+      assetNote("复核要看图，走的是 LLM；ComfyUI 后台接不了。");
+      return;
+    }
+    if (!aiReady(backend)) {
+      assetNote("这家提供商还没配好。先在「设置」里填 API Key 并选一个支持图像输入的模型。");
+      return;
+    }
+    const current = el("assetPrompt").value.trim();
+    if (!current) {
+      assetNote("这条素材还没有正向提示词，先点「读图写词」生成一份再来复核。");
+      return;
+    }
+    const ai = currentAi(backend);
+    const meta = asset.metadata || {};
+    const origin = (meta.origin && meta.origin.file) || "";
+    state.assetBusy = true;
+    syncAssetVision();
+    syncAssetRecheck();
+    assetNote(`正在让 ${ai.provider.name} / ${ai.model} 对照原图复核……`);
+    try {
+      const picked = await ZH.libReadImage(state.lib.handle, asset.id, origin);
+      if (!picked) throw new Error("这条素材的原图和缩略图都读不出来");
+      const shot = await ZH.visionDownscale(picked.file);
+      const parsed = await askVisionRecheck(shot, ai, current);
+      await ZH.libAppendRecheck(state.lib.handle, asset.id, parsed.recheck);
+      await libRefresh();
+      await loadAssetReport(asset.id);
+      assetNote("复核完成，结果已追加到报告第 6 节「二次校验」。");
+    } catch (error) {
+      const message = (error && error.message) || "请求失败";
+      const cors = /Failed to fetch|NetworkError|Load failed/i.test(message)
+        ? "：连不上这个地址，多半是浏览器 CORS 拦截——把地址改成 http://127.0.0.1:8124（中继）并保存"
+        : "";
+      assetNote(`复核没成功（${message}）${cors}，素材没改动。`);
+    } finally {
+      state.assetBusy = false;
+      syncAssetVision();
+      syncAssetRecheck();
     }
   }
 
@@ -2221,137 +2482,12 @@
     }
   }
 
-  function batch() {
-    const count = Math.max(1, parseInt(el("batchCount").value, 10) || 1);
-    const bundles = G().POSE_BUNDLES || [];
-    const savedRequested = { ...state.requested };
-    const out = el("batchOut");
-    out.innerHTML = "";
-    for (let i = 0; i < count; i++) {
-      const bundle = bundles[i % bundles.length];
-      // 其余字段全部回预设，保证是「同一个人同一个场景」；动作逐条枚举动作链，
-      // 不用随机抽——预设和主题分类的动作链池只有三四条，相邻种子容易撞车。
-      for (const field of ALL_FIELDS) setValue(field, FOLLOW);
-      for (const [field, value] of Object.entries(bundle)) {
-        if (field === "id" || field === "label" || field === "tags") continue;
-        setValue(field, value);
-      }
-      // 批量走的是「锁人物换动作」，不吃槽位里的手工编辑
-      const { prompt } = buildPrompt(false);
-      const requested = { ...state.requested };
-      const item = document.createElement("div");
-      item.className = "item";
-      const title = document.createElement("b");
-      title.textContent = `${i + 1} · ${bundle.label}`;
-      item.appendChild(title);
-      const pre = document.createElement("pre");
-      pre.textContent = prompt;
-      item.appendChild(pre);
-      const stage = document.createElement("button");
-      stage.className = "ghost mini";
-      stage.textContent = "存为变体";
-      stage.onclick = () => stageVariant({ requested, prompt, label: bundle.label, tags: bundle.tags || [] });
-      item.appendChild(stage);
-      out.appendChild(item);
-    }
-    state.requested = savedRequested;
-    renderFields();
-    update();
-  }
+  // ---- 采样参数（无界面，只往变体里写默认值） ----
 
-  async function compareWithComfy() {
-    const box = el("vsComfyOut");
-    box.textContent = "调用本机 ComfyUI…";
-    const resolved = ZH.resolve(state.preset, state.scope, state.seed, { ...state.requested });
-    const inputs = {
-      预设: state.preset,
-      提示词密度: state.density,
-      随机范围: state.scope,
-      随机种子: Number(state.seed) || 0,
-      自由提示词: state.free,
-      拼接位置: state.join,
-    };
-    for (const field of ALL_FIELDS) {
-      const value = state.requested[field];
-      inputs[field] = value ?? FOLLOW;
-    }
-    const graph = {
-      1: { class_type: "VividMuse_ZImageChinesePromptBuilder", inputs },
-      2: { class_type: "SaveText", inputs: { text: ["1", 0], filename_prefix: "web_compare", format: "txt" } },
-    };
-    try {
-      const response = await fetch("http://127.0.0.1:8188/prompt", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: graph }),
-      });
-      const payload = await response.json();
-      if (payload.error) throw new Error(JSON.stringify(payload.error));
-      const promptId = payload.prompt_id;
-      for (let i = 0; i < 60; i++) {
-        await new Promise((r) => setTimeout(r, 500));
-        const history = await (await fetch(`http://127.0.0.1:8188/history/${promptId}`)).json();
-        if (history[promptId]) {
-          const text = history[promptId].outputs?.["2"]?.text?.[0] ?? "";
-          const same = text === el("prompt").value;
-          box.textContent = same ? "与本机 ComfyUI 输出完全一致 ✓" : "与本机 ComfyUI 输出不同（见控制台）";
-          if (!same) console.log("web:", el("prompt").value, "\ncomfy:", text);
-          return;
-        }
-      }
-      box.textContent = "等待 ComfyUI 超时";
-    } catch (error) {
-      box.textContent = `调用失败：${error.message}\n若浏览器报 CORS，需用 --enable-cors-header "*" 启动 ComfyUI。`;
-    }
-  }
-
-  // ---- 采样参数 ----
-
-  /** 输入框正在打字就别回写，免得光标乱跳。 */
-  function setInput(input, value) {
-    if (!input || document.activeElement === input) return;
-    const text = String(value);
-    if (input.value !== text) input.value = text;
-  }
-
-  /** 宽高默认跟着推荐尺寸走；用户手填过就不再自动改。 */
+  /** 宽高跟着推荐尺寸走；变体里带进来的宽高不跟推荐尺寸一致，就不再自动改。 */
   function syncSize(size) {
     if (!state.sizeManual.width) state.params.width = size[0];
     if (!state.sizeManual.height) state.params.height = size[1];
-    setInput(el("paramWidth"), state.params.width);
-    setInput(el("paramHeight"), state.params.height);
-  }
-
-  function syncParams() {
-    setInput(el("paramModel"), state.params.model);
-    setInput(el("paramSteps"), state.params.steps);
-    setInput(el("paramCfg"), state.params.cfg);
-    setInput(el("paramSampler"), state.params.sampler);
-    setInput(el("paramScheduler"), state.params.scheduler);
-    setInput(el("paramSeed"), state.params.seed);
-  }
-
-  function bindParams() {
-    el("paramModel").oninput = (e) => { state.params.model = e.target.value.trim() || DEFAULT_PARAMS.model; save(); };
-    el("paramSteps").oninput = (e) => { state.params.steps = parseInt(e.target.value, 10) || DEFAULT_PARAMS.steps; save(); };
-    el("paramCfg").oninput = (e) => {
-      const value = parseFloat(e.target.value);
-      state.params.cfg = Number.isFinite(value) ? value : DEFAULT_PARAMS.cfg;
-      save();
-    };
-    el("paramSampler").onchange = (e) => { state.params.sampler = e.target.value; save(); };
-    el("paramScheduler").onchange = (e) => { state.params.scheduler = e.target.value; save(); };
-    el("paramSeed").oninput = (e) => { state.params.seed = parseInt(e.target.value, 10) || 0; save(); };
-    el("paramWidth").oninput = (e) => {
-      state.params.width = parseInt(e.target.value, 10) || 0;
-      state.sizeManual.width = true;
-      save();
-    };
-    el("paramHeight").oninput = (e) => {
-      state.params.height = parseInt(e.target.value, 10) || 0;
-      state.sizeManual.height = true;
-      save();
-    };
   }
 
   // ---- 变体 ----
@@ -2430,20 +2566,9 @@
     el("variantNote").textContent = text || "";
   }
 
-  /** 批量结果先「装填」到变体表单，补个名字再确认，免得十个变体同名。 */
-  function stageVariant(source) {
-    state.pending = source;
-    el("varLabel").value = source.label || "";
-    el("varTags").value = (source.tags || []).join(", ");
-    el("varName").focus();
-    variantNote(`已装填「${source.label || ""}」，补个名字再点「存为变体」。`);
-  }
-
   function saveVariant() {
-    const source = state.pending || { requested: state.requested, prompt: el("prompt").value };
-    const variant = buildVariant(source);
+    const variant = buildVariant({ requested: state.requested, prompt: el("prompt").value });
     upsertVariant(variant);
-    state.pending = null;
     el("varName").value = "";
     renderVariants();
     variantNote(`已存为变体 ${variant.name}`);
@@ -2517,7 +2642,7 @@
 
       const meta = document.createElement("div");
       meta.className = "variant-meta";
-      meta.textContent = `${variant.name} · ${variant.params?.model || ""} · seed ${variant.params?.seed ?? ""}`;
+      meta.textContent = `${variant.name} · seed ${variant.seed ?? ""}`;
       row.appendChild(meta);
 
       if (variant.tags && variant.tags.length) {
@@ -2537,7 +2662,7 @@
         button.onclick = handler;
         ops.appendChild(button);
       };
-      add("载入", "把字段和采样参数恢复成这个变体", () => {
+      add("载入", "把字段恢复成这个变体", () => {
         loadVariant(variant);
         variantNote(`已载入 ${variant.name}`);
       });
@@ -2615,14 +2740,6 @@
     el("density").innerHTML = g.PROMPT_DENSITIES.map((d) => `<option>${d}</option>`).join("");
     el("scope").innerHTML = g.RANDOM_SCOPES.map((s) => `<option>${s}</option>`).join("");
     el("join").innerHTML = g.PROMPT_JOIN_POSITIONS.map((s) => `<option>${s}</option>`).join("");
-    el("paramSampler").innerHTML = SAMPLER_OPTIONS.map((s) => `<option>${s}</option>`).join("");
-    el("paramScheduler").innerHTML = SCHEDULER_OPTIONS.map((s) => `<option>${s}</option>`).join("");
-    const modelList = el("modelList");
-    for (const model of MODEL_OPTIONS) {
-      const option = document.createElement("option");
-      option.value = model;
-      modelList.appendChild(option);
-    }
 
     const saved = restore();
     state.preset = saved?.preset ?? g.PRESET_OPTIONS[0];
@@ -2741,17 +2858,7 @@
     el("onlyModule").onclick = onlyEnableModule;
     el("clearStructured").onclick = clearStructured;
     el("clearAll").onclick = clearAll;
-    el("batch").onclick = batch;
-    el("vsComfy").onclick = compareWithComfy;
     el("copy").onclick = copyPrompt;
-    el("download").onclick = () => {
-      const blob = new Blob([el("prompt").value], { type: "text/plain;charset=utf-8" });
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = "zh_prompt.txt";
-      link.click();
-      URL.revokeObjectURL(link.href);
-    };
     el("saveVariant").onclick = saveVariant;
     el("importVariant").onclick = () => el("varFile").click();
     el("varFile").onchange = (e) => {
@@ -2763,6 +2870,7 @@
     el("dismantleToggle").onclick = toggleDismantle;
     el("dismantleClose").onclick = toggleDismantle;
     el("dismantleRun").onclick = runDismantle;
+    el("dismantleRedo").onclick = redoAssetDismantle;
     el("dismantleFill").onclick = fillDismantle;
     el("dismantleUndo").onclick = undoDismantle;
     el("dismantleUseModel").onchange = (e) => {
@@ -2788,10 +2896,11 @@
       if (e.target === el("settingsOverlay")) closeSettings();
     };
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !el("settingsOverlay").hidden) closeSettings();
+      if (e.key !== "Escape") return;
+      if (!el("settingsOverlay").hidden) closeSettings();
+      else if (!el("dismantleOverlay").hidden) closeDismantle();
     });
 
-    bindParams();
     renderFields();
     renderVariants();
     update();
@@ -2805,8 +2914,10 @@
       state.lib.query = event.target.value;
       renderLibrary();
     });
+    el("assetDismantle").onclick = assetDismantleRun;
     el("assetClose").onclick = closeAsset;
     el("assetVision").onclick = assetVision;
+    el("assetRecheck").onclick = assetRecheck;
     el("assetBackend").onchange = (event) => {
       state.assetBackend = event.target.value;
       save();
@@ -2816,8 +2927,17 @@
     el("assetOverlay").onclick = (event) => {
       if (event.target === el("assetOverlay")) closeAsset();
     };
+    el("dismantleOverlay").onclick = (event) => {
+      if (event.target === el("dismantleOverlay")) closeDismantle();
+    };
     el("assetCopy").onclick = () => {
       const text = el("assetPrompt").value;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(() => {});
+      }
+    };
+    el("assetCopyReport").onclick = () => {
+      const text = el("assetReport").value;
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).catch(() => {});
       }

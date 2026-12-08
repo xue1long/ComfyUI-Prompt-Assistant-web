@@ -163,4 +163,22 @@
 
   ZH.DISMANTLE_SLOT_ORDER = SLOT_ORDER;
   ZH.splitClauses = splitClauses;
+
+  /**
+   * 一句结果统计，工作台面板和素材详情共用。
+   * 模型版（llmMerge）的 stats 只有 model/none，没有四层命中数，所以分开说。
+   */
+  ZH.dismantleSummary = function (result, note) {
+    const filled = Object.keys(result.slots).length;
+    const s = result.stats || {};
+    let detail;
+    if (!filled) {
+      detail = `一句都没认出来，${result.unmatched.length} 句全在未归类里。`;
+    } else if (typeof s.reverse === "number") {
+      detail = `拆出 ${filled} 格，未归类 ${result.unmatched.length} 句（反模板 ${s.reverse} / 词库 ${s.value} / 字段名 ${s.field} / 关键词 ${s.keyword}）。确认后点「填入槽位」。`;
+    } else {
+      detail = `模型拆出 ${filled} 格，未归类 ${result.unmatched.length} 句。确认后点「填入槽位」。`;
+    }
+    return note ? `${note}${detail}` : detail;
+  };
 })(typeof globalThis !== "undefined" ? globalThis : this);

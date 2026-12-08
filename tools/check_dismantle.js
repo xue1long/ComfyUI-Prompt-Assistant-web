@@ -50,6 +50,15 @@ const clauseCount = sample.split(/[，,。；;、\n\r]+/).map((s) => s.trim()).f
 const kept = Object.values(result.slots).join("，").split("，").length + result.unmatched.length;
 check("句子数守恒", kept === clauseCount, `${kept} vs ${clauseCount}`);
 
+// 6. 结果统计那句话：面板与素材详情共用，模型版（stats 只有 model/none）不许漏出 undefined
+const ruleLine = ZH.dismantleSummary(result, "");
+check("规则版统计带四层命中数", ruleLine.includes("反模板") && !ruleLine.includes("undefined"), ruleLine);
+const modelLine = ZH.dismantleSummary({ slots: { 服装: "白衬衫" }, unmatched: ["一句"], stats: { model: 2, none: 1 } }, "");
+check("模型版统计不冒充规则版", modelLine.startsWith("模型拆出 1 格") && !modelLine.includes("undefined"), modelLine);
+const emptyLine = ZH.dismantleSummary({ slots: {}, unmatched: ["甲", "乙"], stats: { reverse: 0, value: 0, field: 0, keyword: 0, none: 2 } }, "");
+check("空格也要说清楚", emptyLine.includes("一句都没认出来"), emptyLine);
+check("退回提示拼在最前面", ZH.dismantleSummary(result, "模型没成功（x），已按规则拆。").startsWith("模型没成功（x）"), "前缀丢了");
+
 for (const failure of failures) console.log(`✗ ${failure}`);
 console.log(
   `拆解自检：${Object.keys(result.slots).length} 格 / 未归类 ${result.unmatched.length} 句 · ` +

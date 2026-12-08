@@ -240,6 +240,80 @@
     }
   };
 
+  /** 读这条素材的画面拆解报告（reverse.md）；没有就返回空串，不是错误。 */
+  ZH.libReadReport = async function (root, id) {
+    const items = await dir(root, "items");
+    const target = await dir(items, id);
+    try {
+      const handle = await target.getFileHandle("reverse.md");
+      return await (await handle.getFile()).text();
+    } catch (error) {
+      return "";
+    }
+  };
+
+  /** 读这条素材的拆解存档（dismantle.json）；没有就返回 null，不是错误。 */
+  ZH.libReadDismantle = async function (root, id) {
+    const items = await dir(root, "items");
+    const target = await dir(items, id);
+    return readJSON(target, "dismantle.json");
+  };
+
+  /** 写拆解存档：拆出结果、人工指派都落这里，下次点「拆解到槽位」直接读，不再重拆。 */
+  ZH.libSetDismantle = async function (root, id, record) {
+    const items = await dir(root, "items");
+    const target = await dir(items, id);
+    await writeJSON(target, "dismantle.json", record);
+  };
+
+  /**
+   * 把报告路线的结果写回一条素材：reverse.md 存五节报告，prompt.md 存正向词。
+   *
+   * 与 libSetPrompt 的区别：这里不写 slots.json —— 报告路线不产出 10 格，
+   * 旧素材已有的 slots.json 保持原样不删。
+   * 标题取正向词开头：新提示词的第一段就是「媒介 + 画幅机位」，天然能当标题。
+   */
+  ZH.libSetReport = async function (root, id, report, prompt, ai) {
+    const items = await dir(root, "items");
+    const target = await dir(items, id);
+    const metadata = await readJSON(target, "metadata.json");
+    if (!metadata) throw new Error(`素材 ${id} 的 metadata.json 读不出来`);
+
+    const old = await ZH.libReadPrompt(root, id);
+    if (old.trim()) await writeFile(target, "prompt.prev.md", old);
+
+    await writeFile(target, "reverse.md", report);
+    await writeFile(target, "prompt.md", prompt);
+    const title = String(prompt || "").replace(/\s+/g, " ").trim().slice(0, 40);
+    if (title) metadata.title = title;
+    metadata.provider = (ai && ai.provider && ai.provider.name) || "";
+    metadata.model = (ai && ai.model) || "";
+    metadata.updatedAt = new Date().toISOString();
+    await writeJSON(target, "metadata.json", metadata);
+    return metadata;
+  };
+
+  /**
+   * 二次校验结果追加成报告的第 6 节。
+   * 已有第 6 节就先摘掉再接——重跑复核不该越接越长。
+   */
+  ZH.libAppendRecheck = async function (root, id, recheck) {
+    const items = await dir(root, "items");
+    const target = await dir(items, id);
+    const metadata = await readJSON(target, "metadata.json");
+    if (!metadata) throw new Error(`素材 ${id} 的 metadata.json 读不出来`);
+
+    const old = await ZH.libReadReport(root, id);
+    if (!old.trim()) throw new Error("这条素材还没有画面拆解报告，先点「读图写词」");
+
+    const base = old.split("\n## 6. ")[0].replace(/\s+$/, "");
+    const next = `${base}\n\n## 6. 二次校验\n\n${recheck}\n`;
+    await writeFile(target, "reverse.md", next);
+    metadata.updatedAt = new Date().toISOString();
+    await writeJSON(target, "metadata.json", metadata);
+    return next;
+  };
+
   /** 读素材的图给模型看：原图没了就退到 thumb.webp，并说明用的是哪张。 */
   ZH.libReadImage = async function (root, id, fileName) {
     const items = await dir(root, "items");
